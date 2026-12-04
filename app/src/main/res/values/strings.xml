@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">FluentPath AI</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_labs">IELTS Labs</string>
+    <string name="nav_memory">Memory</string>
+    <string name="nav_roleplay">Real-Life</string>
+    <string name="nav_progress">Progress</string>
+
+    <string name="ai_placeholder_notice_title">Sample AI Preview</string>
+    <string name="ai_placeholder_notice_body">Voice operations run on-device. Configure GEMINI_API_KEY in Secrets to enable cloud text coaching.</string>
+    <string name="not_official_ielts_score">Illustrative AI estimate · Not an official IELTS score</string>
+
+    <string name="onboarding_title">Design your FluentPath</string>
+    <string name="onboarding_subtitle">Personalize your adaptive learner profile, IELTS track, and coaching style.</string>
+    <string name="btn_continue">Continue</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_start_learning">Start My Path</string>
+
+    <string name="teaching_mode_supportive">Supportive Tutor</string>
+    <string name="teaching_mode_balanced">Balanced Coach</string>
+    <string name="teaching_mode_examiner">Examiner</string>
+
+    <string name="lab_speaking_title">AI Speaking Lab</string>
+    <string name="lab_writing_title">AI Writing Studio</string>
+    <string name="lab_reading_title">AI Reading Lab</string>
+    <string name="lab_listening_title">AI Listening Lab</string>
+    <string name="lab_vocab_title">Vocabulary Mastery Lab</string>
+    <string name="lab_grammar_title">Adaptive Grammar Engine</string>
+    <string name="lab_roleplay_title">Real-World Simulator</string>
+    <string name="lab_tutor_title">Personal AI Tutor</string>
+    <string name="lab_examiner_title">Examiner Simulator</string>
+
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_hero_banner">Editorial study workspace illustration</string>
+    <string name="cd_speaking_banner">Acoustic speaking studio wave illustration</string>
+    <string name="cd_roleplay_banner">Global real-world communication illustration</string>
+    <string name="cd_play_audio">Play pronunciation audio</string>
+    <string name="cd_mic_record">Record voice response</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_add_word">Add personal vocabulary word</string>
+    <string name="cd_mascot_guide">Lumi AI study companion</string>
+</resources>

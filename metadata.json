@@ -1,0 +1,6 @@
+{
+  "name": "FluentPath AI",
+  "description": "AI-powered IELTS & English learning companion with personal tutor, examiner simulator, spaced repetition memory lab, and adaptive weakness tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
