@@ -38,6 +38,9 @@ interface VocabCardDao {
 
     @Update
     suspend fun update(card: VocabCardEntity)
+
+    @Query("DELETE FROM vocab_cards")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -59,12 +62,21 @@ interface WeaknessDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: WeaknessRecordEntity)
+
+    @Query("DELETE FROM weakness_records")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface PracticeSessionDao {
     @Query("SELECT * FROM practice_sessions ORDER BY timestampMs DESC LIMIT 30")
     fun observeRecentSessions(): Flow<List<PracticeSessionEntity>>
+
+    @Query("SELECT * FROM practice_sessions ORDER BY timestampMs DESC")
+    fun observeAllSessions(): Flow<List<PracticeSessionEntity>>
+
+    @Query("SELECT * FROM practice_sessions ORDER BY timestampMs DESC")
+    suspend fun getAllSessionsOnce(): List<PracticeSessionEntity>
 
     @Query("SELECT COUNT(*) FROM practice_sessions")
     suspend fun count(): Int
@@ -74,6 +86,12 @@ interface PracticeSessionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(sessions: List<PracticeSessionEntity>)
+
+    @Query("DELETE FROM practice_sessions WHERE module != 'Placement Test'")
+    suspend fun deleteNonPlacementSessions()
+
+    @Query("DELETE FROM practice_sessions")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -81,8 +99,14 @@ interface WritingDraftDao {
     @Query("SELECT * FROM writing_drafts ORDER BY updatedAtMs DESC LIMIT 15")
     fun observeDrafts(): Flow<List<WritingDraftEntity>>
 
+    @Query("SELECT * FROM writing_drafts ORDER BY updatedAtMs DESC")
+    fun observeAllDrafts(): Flow<List<WritingDraftEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(draft: WritingDraftEntity)
+
+    @Query("DELETE FROM writing_drafts")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -98,5 +122,8 @@ interface DictionaryCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: DictionaryCacheEntity)
+
+    @Query("DELETE FROM dictionary_cache")
+    suspend fun deleteAll()
 }
 

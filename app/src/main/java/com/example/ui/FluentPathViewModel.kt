@@ -15,6 +15,10 @@ import com.example.data.ai.ExaminerTopicPack
 import com.example.data.ai.ExaminerTurnEvaluation
 import com.example.data.ai.ExaminerTurnRecord
 import com.example.data.ai.GrammarDrillFeedback
+import com.example.data.ai.LocalModelLoadPhase
+import com.example.data.ai.LocalTutorEngineStatus
+import com.example.data.ai.LocalTutorModelTier
+import com.example.data.ai.OnDeviceTutorEngine
 import com.example.data.ai.RoleplayMessage
 import com.example.data.ai.SpeakingEvaluationResult
 import com.example.data.ai.TutorChatMessage
@@ -24,6 +28,11 @@ import com.example.data.dictionary.CuratedIeltsHeadwords
 import com.example.data.dictionary.DictionaryAiEnrichment
 import com.example.data.dictionary.DictionaryEntry
 import com.example.data.dictionary.DictionaryPracticeFeedback
+import com.example.data.epa.EpaResultReport
+import com.example.data.epa.EpaScoringEngine
+import com.example.data.epa.EpaStage
+import com.example.data.epa.EpaTestDeck
+import com.example.data.epa.EpaTestSet
 import com.example.data.local.DictionaryCacheEntity
 import com.example.data.local.LearnerProfileEntity
 import com.example.data.local.PracticeSessionEntity
@@ -90,7 +99,7 @@ data class TutorUiState(
     val messages: List<TutorChatMessage> = listOf(
         TutorChatMessage(
             isUser = false,
-            text = "Welcome to your Personal AI Tutor! Ask about IELTS strategy, grammar patterns, or overcoming speaking anxiety—I adapt directly to your learner profile and tracked weaknesses."
+            text = "Welcome to your 100% On-Device Personal AI Tutor! Model inference runs locally on your hardware with unlimited responses and zero cloud calls."
         )
     ),
     val streamingReply: String = "",
@@ -142,10 +151,21 @@ data class SmartDictionaryUiState(
     val savedBannerMessage: String? = null
 )
 
+data class EpaPlacementUiState(
+    val stage: EpaStage = EpaStage.LOBBY,
+    val activeTestSet: EpaTestSet = EpaTestDeck.allSets.first(),
+    val resultReport: EpaResultReport? = null,
+    val completedSetCount: Int = 0
+)
+
 class FluentPathViewModel(
     private val repository: LearningRepository,
-    private val aiRepository: AiRepository
+    private val aiRepository: AiRepository,
+    private val localTutorEngine: OnDeviceTutorEngine? = null
 ) : ViewModel() {
+
+    val localTutorStatus: StateFlow<LocalTutorEngineStatus> =
+        localTutorEngine?.status ?: MutableStateFlow(LocalTutorEngineStatus()).asStateFlow()
 
     val profile: StateFlow<LearnerProfileEntity> = repository.learnerProfile
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LearnerProfileEntity())
@@ -159,7 +179,13 @@ class FluentPathViewModel(
     val recentSessions: StateFlow<List<PracticeSessionEntity>> = repository.recentSessions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allSessions: StateFlow<List<PracticeSessionEntity>> = repository.allSessions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val writingDrafts: StateFlow<List<WritingDraftEntity>> = repository.writingDrafts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allWritingDrafts: StateFlow<List<WritingDraftEntity>> = repository.allWritingDrafts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val cachedDictionaryEntries: StateFlow<List<DictionaryCacheEntity>> = repository.cachedDictionaryEntries
@@ -189,8 +215,15 @@ class FluentPathViewModel(
     private val _dictionaryState = MutableStateFlow(SmartDictionaryUiState())
     val dictionaryState: StateFlow<SmartDictionaryUiState> = _dictionaryState.asStateFlow()
 
+    private val _epaState = MutableStateFlow(EpaPlacementUiState())
+    val epaState: StateFlow<EpaPlacementUiState> = _epaState.asStateFlow()
+
+    private val seenEpaSetIds = mutableSetOf<String>()
+    private var lastEpaSetId: String? = null
+
     private val seenDailyWords = mutableSetOf(_dailyWordState.value.entry.word.lowercase())
     private var dictionarySuggestJob: Job? = null
+    private var tutorGenerationJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -217,6 +250,20 @@ class FluentPathViewModel(
         }
     }
 
+    fun resetForNewUser() {
+        viewModelScope.launch {
+            repository.resetForNewUser()
+            _speakingState.value = SpeakingLabUiState()
+            _writingState.value = WritingStudioUiState()
+            _roleplayState.value = RoleplayUiState()
+            _grammarState.value = GrammarLabUiState()
+            _examinerState.value = ExaminerSimulatorUiState()
+            _epaState.value = EpaPlacementUiState()
+            seenEpaSetIds.clear()
+            lastEpaSetId = null
+        }
+    }
+
     fun setTeachingMode(mode: TeachingMode) {
         viewModelScope.launch { repository.updateTeachingMode(mode) }
     }
@@ -226,10 +273,19 @@ class FluentPathViewModel(
         targetOverall: Double,
         dailyMinutes: Int,
         examDateLabel: String,
-        explanationLanguage: String
+        explanationLanguage: String,
+        proficiency: ProficiencyLevel? = null
     ) {
         viewModelScope.launch {
-            repository.updateStudySettings(track, targetOverall, dailyMinutes, examDateLabel, explanationLanguage)
+            repository.updateStudySettings(
+                track, targetOverall, dailyMinutes, examDateLabel, explanationLanguage, proficiency
+            )
+        }
+    }
+
+    fun updateTargetBand(targetOverall: Double) {
+        viewModelScope.launch {
+            repository.updateTargetBand(targetOverall)
         }
     }
 
@@ -712,10 +768,56 @@ class FluentPathViewModel(
         }
     }
 
-    // --- Personal AI Tutor (Live Streaming Gemini) ---
+    // --- Personal AI Tutor (100% On-Device WebLLM / Transformers.js Streaming) ---
+    fun selectLocalTutorModel(tier: LocalTutorModelTier, autoLoad: Boolean = false) {
+        localTutorEngine?.selectModelTier(tier, autoLoad = autoLoad)
+    }
+
+    fun downloadLocalTutorModel(tier: LocalTutorModelTier? = null) {
+        val engine = localTutorEngine ?: return
+        engine.downloadAndPrepareModel(tier ?: engine.status.value.selectedTier)
+    }
+
+    fun retryLocalTutorDetection() {
+        localTutorEngine?.retryDetection()
+    }
+
+    fun clearLocalTutorModel() {
+        tutorGenerationJob?.cancel()
+        localTutorEngine?.clearLocalModelCache()
+        _tutorState.update {
+            it.copy(
+                streamingReply = "",
+                isResponding = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun stopTutorGeneration() {
+        localTutorEngine?.stopGeneration()
+    }
+
     fun askTutor(question: String) {
         val clean = question.trim()
         if (clean.isBlank()) return
+        val status = localTutorStatus.value
+        if (status.phase != LocalModelLoadPhase.READY) {
+            _tutorState.update {
+                it.copy(
+                    errorMessage = when (status.phase) {
+                        LocalModelLoadPhase.DOWNLOADING ->
+                            "Local model is downloading (${status.progressPercent}%). Please wait for it to finish."
+                        LocalModelLoadPhase.UNSUPPORTED ->
+                            status.deviceNotice ?: "This device cannot run the local LLM worker."
+                        else ->
+                            "Tap Download Local Model above once to cache the weights for unlimited offline tutoring."
+                    }
+                )
+            }
+            return
+        }
+
         val priorHistory = _tutorState.value.messages
         _tutorState.update {
             it.copy(
@@ -725,7 +827,8 @@ class FluentPathViewModel(
                 errorMessage = null
             )
         }
-        viewModelScope.launch {
+        tutorGenerationJob?.cancel()
+        tutorGenerationJob = viewModelScope.launch {
             try {
                 val reply = aiRepository.askPersonalTutorStream(
                     history = priorHistory,
@@ -749,7 +852,7 @@ class FluentPathViewModel(
                     it.copy(
                         streamingReply = "",
                         isResponding = false,
-                        errorMessage = "Tutor request timed out. Please try again."
+                        errorMessage = "Local tutor generation timed out. Please try again."
                     )
                 }
             } catch (e: CancellationException) {
@@ -760,7 +863,7 @@ class FluentPathViewModel(
                     it.copy(
                         streamingReply = "",
                         isResponding = false,
-                        errorMessage = e.localizedMessage ?: "Tutor failed to respond."
+                        errorMessage = e.localizedMessage ?: "Local tutor failed to respond."
                     )
                 }
             }
@@ -1233,14 +1336,85 @@ class FluentPathViewModel(
         }
     }
 
+    // --- 15-Minute English Proficiency Assessment (EPA) ---
+    fun startNewEpaTest() {
+        val nextSet = EpaTestDeck.pickRandomSet(
+            excludeIds = seenEpaSetIds,
+            lastSetId = lastEpaSetId
+        )
+        lastEpaSetId = nextSet.id
+        _epaState.update {
+            it.copy(
+                stage = EpaStage.PART_A_GRAMMAR,
+                activeTestSet = nextSet,
+                resultReport = null
+            )
+        }
+    }
+
+    fun advanceEpaStage(nextStage: EpaStage) {
+        _epaState.update { it.copy(stage = nextStage) }
+    }
+
+    fun submitEpaAssessment(
+        grammarAnswers: Map<Int, Int>,
+        readingAnswers: Map<Int, Int>,
+        listeningAnswers: Map<Int, Int>,
+        writingResponse: String,
+        speakingTranscript: String,
+        speakingDurationSeconds: Int,
+        speakingAcoustic: AcousticMetrics?,
+        hasAudioRecording: Boolean
+    ) {
+        val activeSet = _epaState.value.activeTestSet
+        val report = EpaScoringEngine.evaluateAssessment(
+            testSet = activeSet,
+            grammarAnswers = grammarAnswers,
+            readingAnswers = readingAnswers,
+            listeningAnswers = listeningAnswers,
+            writingResponse = writingResponse,
+            speakingTranscript = speakingTranscript,
+            speakingDurationSeconds = speakingDurationSeconds,
+            speakingAcoustic = speakingAcoustic,
+            hasAudioRecording = hasAudioRecording
+        )
+        seenEpaSetIds.add(activeSet.id)
+        if (seenEpaSetIds.size >= EpaTestDeck.allSets.size) {
+            seenEpaSetIds.clear()
+        }
+        _epaState.update {
+            it.copy(
+                stage = EpaStage.RESULT,
+                resultReport = report,
+                completedSetCount = (it.completedSetCount + 1).coerceAtMost(EpaTestDeck.allSets.size)
+            )
+        }
+    }
+
+    fun applyEpaResultToProfile() {
+        val report = _epaState.value.resultReport ?: return
+        if (report.appliedToProfile) return
+        viewModelScope.launch {
+            repository.applyEpaPlacementResult(report)
+            _epaState.update { state ->
+                state.copy(resultReport = state.resultReport?.copy(appliedToProfile = true))
+            }
+        }
+    }
+
+    fun resetEpaToLobby() {
+        _epaState.update { it.copy(stage = EpaStage.LOBBY) }
+    }
+
     companion object {
         fun provideFactory(
             repository: LearningRepository,
-            aiRepository: AiRepository
+            aiRepository: AiRepository,
+            localTutorEngine: OnDeviceTutorEngine? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return FluentPathViewModel(repository, aiRepository) as T
+                return FluentPathViewModel(repository, aiRepository, localTutorEngine) as T
             }
         }
     }

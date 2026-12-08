@@ -115,26 +115,36 @@ object RewardsEngine {
 
         val dueVocabCount = vocabCards.count { it.nextReviewEpochMs <= nowMs }
         val vocabRatio = if (vocabCards.isEmpty()) {
-            1f
+            0f
         } else {
-            ((vocabCards.size - dueVocabCount).toFloat() / vocabCards.size).coerceIn(0f, 1f)
+            val reviewedCards = vocabCards.count { it.reviewCount > 0 && it.nextReviewEpochMs > nowMs }
+            (reviewedCards.toFloat() / vocabCards.size).coerceIn(0f, 1f)
         }
 
         val bandFloor = 4.0
         val targetSpan = (profile.targetOverallBand - bandFloor).coerceAtLeast(1.0)
-        val bandRatio = ((profile.estimatedOverallBand - bandFloor) / targetSpan).toFloat().coerceIn(0f, 1f)
+        val bandRatio = if (sessions.isEmpty()) {
+            0f
+        } else {
+            ((profile.estimatedOverallBand - bandFloor) / targetSpan).toFloat().coerceIn(0f, 1f)
+        }
 
-        val avgWeaknessMastery = if (weaknesses.isEmpty()) 0.6f else (weaknesses.map { it.masteryPercent }.average() / 100.0).toFloat()
+        val practicedWeaknesses = weaknesses.filter { it.occurrences > 1 || it.masteryPercent > 35 }
+        val avgWeaknessMastery = if (practicedWeaknesses.isEmpty()) 0f else (practicedWeaknesses.map { it.masteryPercent }.average() / 100.0).toFloat()
         val todaySessionBonus = if (sessions.any { it.timestampMs >= dayAgo }) 0.35f else 0f
-        val practiceRatio = (avgWeaknessMastery * 0.65f + todaySessionBonus).coerceIn(0f, 1f)
+        val practiceRatio = if (sessions.isEmpty()) 0f else (avgWeaknessMastery * 0.65f + todaySessionBonus).coerceIn(0f, 1f)
 
-        // Weighted goal completion percentage (0..100%)
-        val weighted = (
-            dailyRatio * 0.45f +
-                vocabRatio * 0.20f +
-                bandRatio * 0.20f +
-                practiceRatio * 0.15f
-            ).coerceIn(0f, 1f)
+        // Weighted goal completion percentage (0..100%) grounded in actual logged sessions
+        val weighted = if (sessions.isEmpty()) {
+            0f
+        } else {
+            (
+                dailyRatio * 0.45f +
+                    vocabRatio * 0.20f +
+                    bandRatio * 0.20f +
+                    practiceRatio * 0.15f
+                ).coerceIn(0f, 1f)
+        }
 
         val overallPct = (weighted * 100f).roundToInt().coerceIn(0, 100)
         val mockCount = sessions.count { isSpeakingMockSession(it) }
@@ -175,7 +185,7 @@ object RewardsEngine {
             .distinct()
             .size
         val roleplayCount = sessions.count { it.module.equals("Roleplay", ignoreCase = true) }
-        val reviewedVocabCount = vocabCards.count { it.reviewCount > 0 || it.nextReviewEpochMs > nowMs }
+        val reviewedVocabCount = vocabCards.count { it.reviewCount > 0 }
         val grammarDrillsCount = sessions.count { it.module.equals("Grammar", ignoreCase = true) } +
             weaknesses.count { it.masteryPercent >= 70 }
 

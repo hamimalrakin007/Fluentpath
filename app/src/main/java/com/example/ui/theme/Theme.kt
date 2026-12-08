@@ -7,15 +7,19 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+val LocalFluentPathDarkTheme = staticCompositionLocalOf { false }
 
 private val LightColorScheme = lightColorScheme(
     primary = OxfordTeal,
     onPrimary = Color.White,
-    primaryContainer = OxfordTealLight,
+    primaryContainer = WarmGoldSoft,
     onPrimaryContainer = OxfordTealDeep,
-    secondary = TerracottaAccent,
+    secondary = WarmGold,
     onSecondary = Color.White,
     secondaryContainer = TerracottaLight,
     onSecondaryContainer = TerracottaDark,
@@ -29,12 +33,12 @@ private val LightColorScheme = lightColorScheme(
     onSurface = InkSlate,
     surfaceVariant = WarmSandContainer,
     onSurfaceVariant = InkMuted,
-    surfaceContainerLowest = IvorySurface,
-    surfaceContainerLow = Color(0xFFFDFCF9),
+    surfaceContainerLowest = Color(0xFFFDFCF7),
+    surfaceContainerLow = IvorySurface,
     surfaceContainer = WarmSandContainer,
     surfaceContainerHigh = WarmSandHigh,
     outline = SubtleOutline,
-    outlineVariant = Color(0xFFE6DFD2),
+    outlineVariant = Color(0xFFE5DEC9),
     error = GentleRose,
     onError = Color.White,
     errorContainer = GentleRoseSoft,
@@ -43,16 +47,16 @@ private val LightColorScheme = lightColorScheme(
 
 private val DarkColorScheme = darkColorScheme(
     primary = SoftMintTeal,
-    onPrimary = OxfordTealDeep,
+    onPrimary = OxfordTealDark,
     primaryContainer = SoftMintContainer,
-    onPrimaryContainer = OxfordTealLight,
+    onPrimaryContainer = Color(0xFFEFE2AF),
     secondary = WarmAmberDark,
-    onSecondary = Color(0xFF3E1907),
+    onSecondary = Color(0xFF281D0A),
     secondaryContainer = WarmAmberContainer,
-    onSecondaryContainer = TerracottaLight,
-    tertiary = Color(0xFF9DB7DE),
+    onSecondaryContainer = Color(0xFFF7ECCC),
+    tertiary = Color(0xFF93B8F8),
     onTertiary = Color(0xFF152538),
-    tertiaryContainer = Color(0xFF21344B),
+    tertiaryContainer = Color(0xFF1F3347),
     onTertiaryContainer = SlateIndigoLight,
     background = DarkSlateBg,
     onBackground = DarkCreamText,
@@ -60,12 +64,12 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = DarkCreamText,
     surfaceVariant = DarkSlateContainer,
     onSurfaceVariant = DarkMutedText,
-    surfaceContainerLowest = Color(0xFF0A1015),
+    surfaceContainerLowest = Color(0xFF0A161A),
     surfaceContainerLow = DarkSlateSurface,
     surfaceContainer = DarkSlateContainer,
-    surfaceContainerHigh = Color(0xFF273746),
+    surfaceContainerHigh = Color(0xFF1E363E),
     outline = DarkOutline,
-    outlineVariant = Color(0xFF22303D),
+    outlineVariant = Color(0xFF21383F),
     error = Color(0xFFEF9A9A),
     onError = Color(0xFF531414),
     errorContainer = Color(0xFF5F2323),
@@ -76,8 +80,8 @@ val FluentPathShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
@@ -87,10 +91,12 @@ fun FluentPathTheme(
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        shapes = FluentPathShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalFluentPathDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = FluentPathShapes,
+            content = content
+        )
+    }
 }

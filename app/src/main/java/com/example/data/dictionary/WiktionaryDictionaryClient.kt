@@ -1,6 +1,7 @@
 package com.example.data.dictionary
 
 import android.util.Log
+import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -26,9 +27,15 @@ private const val USER_AGENT = "FluentPathAI/1.0 (Android IELTS Learning App; CC
  */
 object WiktionaryDictionaryClient {
 
+    private val entryCache = LruCache<String, DictionaryEntry>(24)
+    private val suggestionsCache = LruCache<String, List<String>>(32)
+
     suspend fun fetchSuggestions(query: String, limit: Int = 8): List<String> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext emptyList()
+        val cacheKey = "${trimmed.lowercase()}|$limit"
+        suggestionsCache.get(cacheKey)?.let { return@withContext it }
+
         val encoded = URLEncoder.encode(trimmed, "UTF-8")
         val url = "https://en.wiktionary.org/w/api.php?action=opensearch&search=$encoded&limit=$limit&namespace=0&format=json"
         val raw = httpGet(url, connectTimeoutMs = 5_000, readTimeoutMs = 6_000) ?: return@withContext emptyList()
@@ -44,7 +51,11 @@ object WiktionaryDictionaryClient {
                     }
                 }
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList()).also { result ->
+            if (result.isNotEmpty()) {
+                suggestionsCache.put(cacheKey, result)
+            }
+        }
     }
 
     private val CLEAN_ENGLISH_HEADWORD_REGEX = Regex("^[a-z]{4,15}$")
@@ -98,6 +109,7 @@ object WiktionaryDictionaryClient {
         val cleanWord = rawWord.trim().replace(Regex("\\s+"), " ")
         if (cleanWord.isBlank()) return@withContext null
         val normalized = cleanWord.lowercase()
+        entryCache.get(normalized)?.let { return@withContext it }
 
         coroutineScope {
             val wiktionaryDeferred = async { fetchWiktionaryDefinitions(normalized) }
@@ -130,7 +142,7 @@ object WiktionaryDictionaryClient {
             val displayWord = dictApiData?.word?.takeIf { it.isNotBlank() } ?: cleanWord
             val encodedWikiTitle = URLEncoder.encode(displayWord.replace(' ', '_'), "UTF-8")
 
-            DictionaryEntry(
+            val entry = DictionaryEntry(
                 word = displayWord,
                 normalizedWord = normalized,
                 sections = mergedSections,
@@ -144,6 +156,8 @@ object WiktionaryDictionaryClient {
                 licenseName = "CC BY-SA 4.0",
                 isFromOfflineCache = false
             )
+            entryCache.put(normalized, entry)
+            entry
         }
     }
 

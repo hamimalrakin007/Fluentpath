@@ -13,10 +13,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,25 +30,35 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -53,56 +66,521 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.TeachingMode
 import com.example.ui.theme.CautionAmber
+import com.example.ui.theme.DarkOutline
+import com.example.ui.theme.DarkSlateBg
+import com.example.ui.theme.DarkSlateContainer
+import com.example.ui.theme.DarkSlateSurface
+import com.example.ui.theme.DarkTealTop
+import com.example.ui.theme.FrauncesFontFamily
+import com.example.ui.theme.IvoryBackground
+import com.example.ui.theme.IvorySurface
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalFluentPathDarkTheme
 import com.example.ui.theme.MasteryEmerald
 import com.example.ui.theme.OxfordTeal
 import com.example.ui.theme.OxfordTealBright
+import com.example.ui.theme.OxfordTealDark
+import com.example.ui.theme.OxfordTealDeep
+import com.example.ui.theme.SubtleOutline
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.WarmGold
+import com.example.ui.theme.WarmGoldSoft
+import com.example.ui.theme.WarmSandContainer
 import com.example.util.MicPermissionState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Subtle warm atmospheric gradient wash behind screens so layouts feel curated
- * and dimensional rather than flat monochrome walls.
+ * Warm Cream Parchment Ivory (Light) / Midnight Forest Obsidian (Dark) backdrop
+ * with cached soft top-right sunbeam orb matching the Atelier design system.
  */
 @Composable
 fun Modifier.editorialBackdrop(): Modifier {
-    val primaryTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-    val secondaryTint = WarmGold.copy(alpha = 0.09f)
-    val base = MaterialTheme.colorScheme.background
-    return this
-        .background(base)
-        .drawBehind {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryTint, Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.06f),
-                    radius = size.width * 0.78f
-                ),
-                radius = size.width * 0.78f,
-                center = Offset(size.width * 0.92f, size.height * 0.06f)
+    val isDark = LocalFluentPathDarkTheme.current
+    val baseTop = if (isDark) Color(0xFF0A1D23) else Color(0xFFFAF6EB)
+    val baseMid = if (isDark) Color(0xFF071317) else Color(0xFFF3EEE0)
+    val baseBottom = if (isDark) Color(0xFF060E12) else Color(0xFFEDE6D5)
+    val orbColor = if (isDark) Color(0xFF156660).copy(alpha = 0.46f) else Color(0xFFEBD492).copy(alpha = 0.72f)
+    val secondaryOrb = if (isDark) Color(0xFF423115).copy(alpha = 0.30f) else Color(0xFFBEE3D4).copy(alpha = 0.62f)
+    val tertiaryOrb = if (isDark) Color(0xFF14425B).copy(alpha = 0.32f) else Color(0xFFEDD6C4).copy(alpha = 0.56f)
+
+    return this.drawWithCache {
+        val w = size.width
+        val h = size.height
+        val verticalBrush = Brush.verticalGradient(
+            colors = listOf(baseTop, baseMid, baseBottom),
+            startY = 0f,
+            endY = h
+        )
+        val topCenter = Offset(x = w * 0.90f, y = h * 0.09f)
+        val topRadius = (w * 0.62f).coerceAtLeast(1f)
+        val topOrbBrush = Brush.radialGradient(
+            colors = listOf(orbColor, Color.Transparent),
+            center = topCenter,
+            radius = topRadius
+        )
+        val lowLeft = Offset(x = w * 0.10f, y = h * 0.64f)
+        val lowRadius = (w * 0.74f).coerceAtLeast(1f)
+        val lowOrbBrush = Brush.radialGradient(
+            colors = listOf(secondaryOrb, Color.Transparent),
+            center = lowLeft,
+            radius = lowRadius
+        )
+        val midRight = Offset(x = w * 0.86f, y = h * 0.86f)
+        val midRadius = (w * 0.58f).coerceAtLeast(1f)
+        val midOrbBrush = Brush.radialGradient(
+            colors = listOf(tertiaryOrb, Color.Transparent),
+            center = midRight,
+            radius = midRadius
+        )
+        onDrawBehind {
+            drawRect(brush = verticalBrush)
+            drawCircle(brush = topOrbBrush, radius = topRadius, center = topCenter)
+            drawCircle(brush = lowOrbBrush, radius = lowRadius, center = lowLeft)
+            drawCircle(brush = midOrbBrush, radius = midRadius, center = midRight)
+        }
+    }
+}
+
+/**
+ * Full-screen atmospheric container that renders a Gaussian-blurred ambient gradient mesh
+ * using Compose [Modifier.blur] behind sharp foreground cards and navigation bars.
+ */
+@Composable
+fun FrostedGlassBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .editorialBackdrop()
+                .blur(radius = 44.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+        )
+        content()
+    }
+}
+
+/**
+ * Rounded Deep Emerald brand icon featuring cream open-book pages and rising diagonal fluency line.
+ */
+@Composable
+fun FluentPathBookEmblem(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val r = cornerRadius.toPx()
+
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(OxfordTeal, OxfordTealDeep),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            ),
+            cornerRadius = CornerRadius(r, r)
+        )
+
+        val cream = Color(0xFFF3E8C8)
+        val stroke = (size.minDimension * 0.068f).coerceIn(2f, 8f)
+
+        // Left & right stylized open book pages
+        val bookPath = Path().apply {
+            moveTo(w * 0.50f, h * 0.40f)
+            quadraticTo(w * 0.34f, h * 0.30f, w * 0.18f, h * 0.34f)
+            lineTo(w * 0.18f, h * 0.68f)
+            quadraticTo(w * 0.34f, h * 0.65f, w * 0.48f, h * 0.73f)
+
+            moveTo(w * 0.50f, h * 0.40f)
+            quadraticTo(w * 0.66f, h * 0.30f, w * 0.82f, h * 0.34f)
+            lineTo(w * 0.82f, h * 0.68f)
+            quadraticTo(w * 0.66f, h * 0.65f, w * 0.52f, h * 0.73f)
+        }
+        drawPath(
+            path = bookPath,
+            color = cream.copy(alpha = 0.92f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Rising acoustic spark / path diagonally across the emblem
+        val pulsePath = Path().apply {
+            moveTo(w * 0.15f, h * 0.79f)
+            lineTo(w * 0.28f, h * 0.88f)
+            lineTo(w * 0.36f, h * 0.72f)
+            lineTo(w * 0.43f, h * 0.82f)
+            lineTo(w * 0.76f, h * 0.18f)
+        }
+        drawPath(
+            path = pulsePath,
+            color = WarmGoldSoft,
+            style = Stroke(width = stroke * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Subtle arrow chevron tip
+        val arrowTip = Path().apply {
+            moveTo(w * 0.66f, h * 0.18f)
+            lineTo(w * 0.77f, h * 0.17f)
+            lineTo(w * 0.79f, h * 0.28f)
+        }
+        drawPath(
+            path = arrowTip,
+            color = WarmGoldSoft,
+            style = Stroke(width = stroke * 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+/**
+ * Top-level Atelier Header with Book-Spark crest on left, Fraunces title + subtitle, and optional trailing slot.
+ */
+@Composable
+fun AtelierBrandHeader(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    trailingContent: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FluentPathBookEmblem(
+                modifier = Modifier.size(40.dp),
+                cornerRadius = 11.dp
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(secondaryTint, Color.Transparent),
-                    center = Offset(size.width * 0.08f, size.height * 0.24f),
-                    radius = size.width * 0.65f
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = FrauncesFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 22.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = trailingContent
+        )
+    }
+}
+
+/**
+ * Sub-screen Atelier Header with circular back button, Fraunces title + muted subtitle, and optional actions.
+ */
+@Composable
+fun AtelierSubpageHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    backTestTag: String? = null,
+    trailingContent: @Composable RowScope.() -> Unit = {
+        Icon(
+            imageVector = Icons.Rounded.MoreHoriz,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+            modifier = Modifier.size(22.dp)
+        )
+    }
+) {
+    val isDark = LocalFluentPathDarkTheme.current
+    val backCircleBg = if (isDark) DarkSlateContainer else Color(0xFFEDE6D1)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FrostedGlassSurface(
+                shape = CircleShape,
+                blurRadius = 16.dp,
+                accentTint = MaterialTheme.colorScheme.primary,
+                borderWidth = 1.2.dp,
+                elevation = if (isDark) 9.dp else 7.dp,
+                modifier = Modifier.size(46.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = adaptiveCardAccentColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = FrauncesFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 21.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = trailingContent
+        )
+    }
+}
+
+/**
+ * Elevated 3D-feel luminous icon badge with colored drop shadow, subtle inner glass specular rim,
+ * and crisp high-contrast vector glyph so button icons visibly pop off frosted glass cards.
+ */
+@Composable
+fun PopIconBadge(
+    icon: ImageVector,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    secondaryColor: Color? = null,
+    size: Dp = 44.dp,
+    iconSize: Dp = 22.dp,
+    cornerRadius: Dp = 15.dp,
+    contentDescription: String? = null
+) {
+    val isDark = LocalFluentPathDarkTheme.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val brightPrimary = if (isDark) brightenAccentForDarkGlass(accentColor) else accentColor
+    val topGrad = if (isDark) {
+        lerp(brightPrimary, Color.White, 0.18f)
+    } else {
+        lerp(accentColor, Color.White, 0.14f)
+    }
+    val bottomGrad = secondaryColor?.let {
+        if (isDark) lerp(brightenAccentForDarkGlass(it), Color.Black, 0.25f) else lerp(it, Color.Black, 0.12f)
+    } ?: lerp(accentColor, Color.Black, if (isDark) 0.30f else 0.18f)
+
+    val glowShadow = if (isDark) brightPrimary.copy(alpha = 0.58f) else accentColor.copy(alpha = 0.38f)
+    val iconTint = if (isDark && topGrad.luminance() > 0.62f) Color(0xFF071B20) else Color(0xFFFAF7ED)
+
+    Surface(
+        modifier = modifier
+            .size(size)
+            .shadow(
+                elevation = if (isDark) 8.dp else 6.dp,
+                shape = shape,
+                ambientColor = glowShadow,
+                spotColor = glowShadow
+            ),
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (isDark) 0.56f else 0.78f),
+                    Color.White.copy(alpha = 0.14f)
+                )
+            )
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(topGrad, bottomGrad),
+                        start = Offset.Zero,
+                        end = Offset(140f, 140f)
+                    )
                 ),
-                radius = size.width * 0.65f,
-                center = Offset(size.width * 0.08f, size.height * 0.24f)
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(iconSize)
             )
         }
+    }
+}
+
+/**
+ * Warm Gold / Sand uppercase monospace badge pill used across all 19 mockups.
+ */
+@Composable
+fun AtelierTagPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    isGold: Boolean = true,
+    onDarkSurface: Boolean = false
+) {
+    val isDark = LocalFluentPathDarkTheme.current
+    val bgColor = when {
+        onDarkSurface && isGold -> WarmGoldSoft
+        onDarkSurface -> Color.White.copy(alpha = 0.14f)
+        isGold && isDark -> Color(0xFF332D19)
+        isGold -> WarmGoldSoft
+        isDark -> DarkSlateContainer
+        else -> WarmSandContainer
+    }
+    val textColor = when {
+        onDarkSurface && isGold -> OxfordTealDeep
+        onDarkSurface -> Color(0xFFDCEBE7)
+        isGold && isDark -> Color(0xFFF3DE9A)
+        isGold -> OxfordTeal
+        isDark -> Color(0xFFC5D0CE)
+        else -> Color(0xFF5D6154)
+    }
+
+    val borderColor = when {
+        onDarkSurface -> Color.White.copy(alpha = 0.22f)
+        isDark -> Color.White.copy(alpha = 0.12f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = bgColor,
+        border = BorderStroke(0.8.dp, borderColor)
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.9.sp,
+                fontSize = 10.sp
+            ),
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Apple-style Material 3 Frosted Glass card used across the application.
+ * Combines a semi-transparent [Surface], a blurred background frost plane via [Modifier.blur],
+ * subtle directional specular borders, and spring press physics when clickable.
+ */
+@Composable
+fun AtelierCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = LocalFluentPathDarkTheme.current
+    FrostedGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(cornerRadius),
+        blurRadius = 18.dp,
+        accentTint = MaterialTheme.colorScheme.primary,
+        elevation = if (isDark) 8.dp else 6.dp,
+        onClick = onClick,
+        content = content
+    )
+}
+
+/**
+ * Deep Midnight Forest frosted glass hero card (#0B2E33 -> #082429) used for IELTS Path,
+ * Band Estimate, Grammar Focus, and Word of the Day with blurred emerald frost backing and subtle specular rim.
+ */
+@Composable
+fun AtelierDarkHeroCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    FrostedGlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlassHeroSheen(cornerRadius = cornerRadius, accentColor = WarmGold),
+        shape = RoundedCornerShape(cornerRadius),
+        blurRadius = 22.dp,
+        accentTint = WarmGold,
+        surfaceColorOverride = OxfordTealDeep,
+        surfaceAlpha = 0.82f,
+        elevation = 8.dp,
+        forceDarkSurface = true,
+        onClick = onClick
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            OxfordTealDeep.copy(alpha = 0.72f),
+                            Color(0xFF0A2A2F).copy(alpha = 0.68f),
+                            OxfordTealDark.copy(alpha = 0.74f)
+                        )
+                    )
+                ),
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -138,7 +616,7 @@ fun AiErrorBanner(
 }
 
 /**
- * Animated 240-degree editorial radial IELTS Band gauge with target tick indicator.
+ * Animated radial IELTS Band gauge styled after Mockup 16 (gold sweep arc on dark forest card).
  */
 @Composable
 fun BandArcGauge(
@@ -148,7 +626,7 @@ fun BandArcGauge(
     onDarkSurface: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val targetFraction = ((currentBand - 3.0) / 6.0).toFloat().coerceIn(0.06f, 1f)
+    val targetFraction = ((currentBand - 3.0) / 6.0).toFloat().coerceIn(0.08f, 1f)
     val goalFraction = ((targetBand - 3.0) / 6.0).toFloat().coerceIn(0.1f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
@@ -156,9 +634,9 @@ fun BandArcGauge(
         label = "bandArcSweep"
     )
 
-    val trackColor = if (onDarkSurface) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh
-    val primaryText = if (onDarkSurface) Color.White else MaterialTheme.colorScheme.onSurface
-    val subText = if (onDarkSurface) Color(0xFFF6DCA8) else MaterialTheme.colorScheme.secondary
+    val trackColor = if (onDarkSurface) Color(0xFF28484B) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val primaryText = if (onDarkSurface) Color(0xFFFAF7ED) else MaterialTheme.colorScheme.onSurface
+    val subText = if (onDarkSurface) Color(0xFFCBBE96) else MaterialTheme.colorScheme.secondary
 
     Box(
         modifier = modifier.size(size),
@@ -167,23 +645,21 @@ fun BandArcGauge(
         Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
             val strokePx = 10.dp.toPx()
             val arcSize = Size(this.size.width, this.size.height)
-            val startAngle = 150f
-            val fullSweep = 240f
+            val startAngle = -90f
+            val fullSweep = 360f
 
-            // Background arc track
             drawArc(
                 color = trackColor,
-                startAngle = startAngle,
-                sweepAngle = fullSweep,
+                startAngle = 0f,
+                sweepAngle = 360f,
                 useCenter = false,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
                 size = arcSize
             )
 
-            // Active luminous gradient sweep
             drawArc(
                 brush = Brush.sweepGradient(
-                    colors = listOf(Color(0xFF56E0C2), WarmGold, Color(0xFFF4B956), Color(0xFF56E0C2))
+                    colors = listOf(WarmGold, Color(0xFFDDB66E), WarmGold)
                 ),
                 startAngle = startAngle,
                 sweepAngle = fullSweep * animatedFraction,
@@ -192,19 +668,18 @@ fun BandArcGauge(
                 size = arcSize
             )
 
-            // Target band glowing marker dot
             val goalAngleRad = (startAngle + fullSweep * goalFraction) * (PI / 180.0)
             val radius = this.size.minDimension / 2f
             val cx = this.size.width / 2f + (radius * cos(goalAngleRad)).toFloat()
             val cy = this.size.height / 2f + (radius * sin(goalAngleRad)).toFloat()
             drawCircle(
-                color = Color.White,
-                radius = 5.5.dp.toPx(),
+                color = Color(0xFFFAF7ED),
+                radius = 4.5.dp.toPx(),
                 center = Offset(cx, cy)
             )
             drawCircle(
                 color = WarmGold,
-                radius = 3.5.dp.toPx(),
+                radius = 2.8.dp.toPx(),
                 center = Offset(cx, cy)
             )
         }
@@ -212,15 +687,19 @@ fun BandArcGauge(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = String.format("%.1f", currentBand),
-                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = JetBrainsMonoFamily),
-                color = primaryText,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = FrauncesFontFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = primaryText
             )
-            Text(
-                text = "GOAL ${String.format("%.1f", targetBand)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = subText
-            )
+            if (targetBand > 0) {
+                Text(
+                    text = "GOAL ${String.format("%.1f", targetBand)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = subText
+                )
+            }
         }
     }
 }
@@ -272,14 +751,13 @@ fun SkillRadarChart(
             }
             Canvas(
                 modifier = Modifier
-                    .size(174.dp)
+                    .size(168.dp)
                     .padding(10.dp)
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val r = size.minDimension / 2f
 
-                // Concentric diamond web levels
                 listOf(0.33f, 0.66f, 1f).forEach { scale ->
                     val web = Path().apply {
                         moveTo(cx, cy - r * scale)
@@ -290,11 +768,9 @@ fun SkillRadarChart(
                     }
                     drawPath(web, color = gridColor, style = Stroke(width = 1.5f))
                 }
-                // Cross axes
                 drawLine(gridColor, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 1.5f)
                 drawLine(gridColor, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 1.5f)
 
-                // Target dashed diamond
                 val goalPath = Path().apply {
                     moveTo(cx, cy - r * targetNorm)
                     lineTo(cx + r * targetNorm, cy)
@@ -311,7 +787,6 @@ fun SkillRadarChart(
                     )
                 )
 
-                // Current band filled polygon
                 val curPath = Path().apply {
                     moveTo(cx, cy - r * animSpeak)
                     lineTo(cx + r * animWrite, cy)
@@ -322,7 +797,6 @@ fun SkillRadarChart(
                 drawPath(path = curPath, color = currentColor.copy(alpha = 0.22f))
                 drawPath(path = curPath, color = currentColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
 
-                // Vertex glow nodes
                 listOf(
                     Offset(cx, cy - r * animSpeak),
                     Offset(cx + r * animWrite, cy),
@@ -369,12 +843,13 @@ fun TeachingModeSelector(
     onSelect: (TeachingMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    val isDark = LocalFluentPathDarkTheme.current
+    FrostedGlassSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp
+        shape = CircleShape,
+        blurRadius = 20.dp,
+        accentTint = MaterialTheme.colorScheme.primary,
+        elevation = if (isDark) 8.dp else 5.dp
     ) {
         Row(
             modifier = Modifier.padding(5.dp),
@@ -391,12 +866,12 @@ fun TeachingModeSelector(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(CircleShape)
                         .clickable { onSelect(mode) }
                         .testTag("mode_${mode.name.lowercase()}"),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shadowElevation = if (active) 3.dp else 0.dp
+                    shadowElevation = if (active) 2.dp else 0.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
@@ -436,16 +911,9 @@ fun RubricCriterionRow(
         animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
         label = "rubricBar"
     )
-    val barColor = when {
-        score >= 7.0 -> MasteryEmerald
-        score >= 6.0 -> OxfordTeal
-        else -> CautionAmber
-    }
-    val gradientColors = when {
-        score >= 7.0 -> listOf(OxfordTealBright, MasteryEmerald)
-        score >= 6.0 -> listOf(OxfordTeal, Color(0xFF28968D))
-        else -> listOf(TerracottaAccent, WarmGold)
-    }
+    val isDark = LocalFluentPathDarkTheme.current
+    val fillColor = MaterialTheme.colorScheme.primary
+    val trackColor = if (isDark) Color(0xFF1D343B) else Color(0xFFE7DFC7)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -458,33 +926,29 @@ fun RubricCriterionRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = barColor.copy(alpha = 0.12f)
-            ) {
-                Text(
-                    text = String.format("%.1f", score),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                    color = barColor,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
+            Text(
+                text = String.format("%.1f", score),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = FrauncesFontFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.primary
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(9.dp)
+                .height(7.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(trackColor)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(animatedFraction)
-                    .height(9.dp)
+                    .height(7.dp)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(gradientColors))
+                    .background(fillColor)
             )
         }
     }
@@ -506,10 +970,14 @@ fun EditorialSectionHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    letterSpacing = 1.1.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -518,210 +986,140 @@ fun EditorialSectionHeader(
             }
         }
         if (actionLabel != null && onActionClick != null) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable(onClick = onActionClick)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Clean Atelier SRS Memory Retention Curve card matching Mockup 10.
+ */
+@Composable
+fun ForgettingCurveChart(modifier: Modifier = Modifier) {
+    val curveColor = MaterialTheme.colorScheme.primary
+    val baselineColor = MaterialTheme.colorScheme.outlineVariant
+
+    AtelierCard(
+        modifier = modifier,
+        cornerRadius = 22.dp
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
             ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                val w = size.width
+                val h = size.height
+                val bottomY = h - 6f
+
+                drawLine(
+                    color = baselineColor,
+                    start = Offset(0f, bottomY),
+                    end = Offset(w, bottomY),
+                    strokeWidth = 1.2.dp.toPx()
                 )
+
+                val curve = Path().apply {
+                    moveTo(0f, h * 0.92f)
+                    cubicTo(w * 0.14f, h * 0.24f, w * 0.26f, h * 0.42f, w * 0.38f, h * 0.34f)
+                    cubicTo(w * 0.50f, h * 0.28f, w * 0.58f, h * 0.48f, w * 0.68f, h * 0.18f)
+                    cubicTo(w * 0.78f, h * 0.06f, w * 0.88f, h * 0.26f, w, h * 0.12f)
+                }
+
+                drawPath(
+                    path = curve,
+                    color = curveColor,
+                    style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf("DAY 1", "DAY 3", "DAY 7", "DAY 14").forEach { day ->
+                    Text(
+                        text = day,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Custom Canvas visualization of Section 2.2: Illustrative Memory Retention Curves
- * comparing spaced revision (Day 1, 3, 7, 14, 30) vs. no revision with soft gradient fill.
+ * Multi-tone Deep Emerald & Gold waveform visualizer matching Mockup 06 Listening Lab.
  */
-@Composable
-fun ForgettingCurveChart(modifier: Modifier = Modifier) {
-    val withRevisionColor = MaterialTheme.colorScheme.primary
-    val withoutRevisionColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Why spaced revision works",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "SRS CURVE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(118.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val topPad = 10f
-                val bottomY = h - 12f
-                val spanY = bottomY - topPad
-
-                listOf(0.25f, 0.55f, 0.85f).forEach { frac ->
-                    val y = topPad + spanY * frac
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.5f
-                    )
-                }
-
-                val decayPath = Path().apply {
-                    moveTo(0f, topPad + spanY * 0.08f)
-                    cubicTo(
-                        w * 0.18f, topPad + spanY * 0.65f,
-                        w * 0.48f, topPad + spanY * 0.84f,
-                        w, topPad + spanY * 0.92f
-                    )
-                }
-                drawPath(
-                    path = decayPath,
-                    color = withoutRevisionColor,
-                    style = Stroke(
-                        width = 4.5f,
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-                    )
-                )
-
-                val spacedPath = Path().apply {
-                    moveTo(0f, topPad + spanY * 0.08f)
-                    quadraticTo(w * 0.08f, topPad + spanY * 0.32f, w * 0.14f, topPad + spanY * 0.36f)
-                    lineTo(w * 0.14f, topPad + spanY * 0.08f)
-                    quadraticTo(w * 0.25f, topPad + spanY * 0.26f, w * 0.34f, topPad + spanY * 0.29f)
-                    lineTo(w * 0.34f, topPad + spanY * 0.07f)
-                    quadraticTo(w * 0.48f, topPad + spanY * 0.20f, w * 0.60f, topPad + spanY * 0.22f)
-                    lineTo(w * 0.60f, topPad + spanY * 0.06f)
-                    quadraticTo(w * 0.80f, topPad + spanY * 0.14f, w, topPad + spanY * 0.16f)
-                }
-                val areaFill = Path().apply {
-                    addPath(spacedPath)
-                    lineTo(w, bottomY)
-                    lineTo(0f, bottomY)
-                    close()
-                }
-                drawPath(
-                    path = areaFill,
-                    brush = Brush.verticalGradient(
-                        listOf(withRevisionColor.copy(alpha = 0.22f), Color.Transparent)
-                    )
-                )
-                drawPath(
-                    path = spacedPath,
-                    color = withRevisionColor,
-                    style = Stroke(width = 5.5f, cap = StrokeCap.Round)
-                )
-
-                listOf(0.14f, 0.34f, 0.60f).forEach { xFrac ->
-                    drawCircle(color = Color.White, radius = 9f, center = Offset(w * xFrac, topPad + spanY * 0.08f))
-                    drawCircle(color = withRevisionColor, radius = 6f, center = Offset(w * xFrac, topPad + spanY * 0.08f))
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(withRevisionColor))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("With revision (Day 1·3·7·14·30)", style = MaterialTheme.typography.bodySmall)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(withoutRevisionColor))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Without", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Illustrative memory curves, not measured retention percentages.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 @Composable
 fun AnimatedAudioWave(
     isActive: Boolean,
     audioLevel: Float = 0f,
     modifier: Modifier = Modifier,
-    barColor: Color = TerracottaAccent
+    barColor: Color = OxfordTeal
 ) {
-    val transition = rememberInfiniteTransition(label = "wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
-    val smoothLevel by animateFloatAsState(
-        targetValue = if (isActive) audioLevel.coerceIn(0.22f, 1f) else 0f,
+    val phaseState: State<Float> = if (isActive) {
+        val transition = rememberInfiniteTransition(label = "wave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+    val smoothLevelState = animateFloatAsState(
+        targetValue = if (isActive) audioLevel.coerceIn(0.28f, 1f) else 0f,
         animationSpec = tween(durationMillis = 110),
         label = "micAmplitude"
     )
 
+    val secondaryBar = WarmGold
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(52.dp)
     ) {
-        val barCount = 28
+        val phase = phaseState.value
+        val smoothLevel = smoothLevelState.value
+        val barCount = 26
         val gap = size.width / barCount
         val centerY = size.height / 2f
         for (i in 0 until barCount) {
-            val edgeDamping = sin((i.toFloat() / (barCount - 1)) * PI).toFloat().coerceIn(0.25f, 1f)
-            val wavePulse = (sin(phase + i * 0.55f) + 1f) / 2f
+            val edgeDamping = sin((i.toFloat() / (barCount - 1)) * PI).toFloat().coerceIn(0.30f, 1f)
+            val basePattern = ((sin(i * 1.15f) + cos(i * 0.65f)) * 0.25f + 0.50f).coerceIn(0.22f, 0.92f)
             val amplitude = if (isActive) {
+                val wavePulse = (sin(phase + i * 0.55f) + 1f) / 2f
                 val gain = 0.45f + 0.55f * smoothLevel
-                (0.20f + 0.76f * wavePulse * gain) * edgeDamping
+                (0.24f + 0.72f * wavePulse * gain) * edgeDamping
             } else {
-                (0.14f + 0.16f * ((sin(i * 0.7f) + 1f) / 2f)) * edgeDamping
+                basePattern * (0.65f + 0.35f * edgeDamping)
             }
-            val barHeight = size.height * amplitude.coerceIn(0.12f, 0.96f)
+            val barHeight = size.height * amplitude.coerceIn(0.18f, 0.95f)
             val x = i * gap + gap / 2f
+            val color = if (i % 4 == 1 || i % 7 == 3) secondaryBar else barColor
             drawLine(
-                color = if (isActive) barColor else barColor.copy(alpha = 0.35f),
+                color = if (isActive) color else color.copy(alpha = 0.85f),
                 start = Offset(x, centerY - barHeight / 2f),
                 end = Offset(x, centerY + barHeight / 2f),
-                strokeWidth = (gap * 0.44f).coerceIn(4f, 9f),
+                strokeWidth = (gap * 0.40f).coerceIn(4f, 8.dp.toPx()),
                 cap = StrokeCap.Round
             )
         }
@@ -738,7 +1136,7 @@ fun MicPermissionStatusCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
     ) {
         Row(
@@ -772,9 +1170,9 @@ fun MicPermissionStatusCard(
                 )
                 Text(
                     text = if (permissionState.wasDeniedPermanently) {
-                        "Allow Microphone in Android Settings to use on-device speech recognition and acoustic voice analysis."
+                        "Allow Microphone in Android Settings to use on-device speech recognition."
                     } else {
-                        "Grant mic access for self-sufficient on-device Speech-to-Text and spoken practice."
+                        "Grant mic access for on-device Speech-to-Text and spoken practice."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)

@@ -12,10 +12,25 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable
+-keepattributes *Annotation*,JavascriptInterface
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep WebView JavaScript bridge methods exposed to the local WebLLM / Transformers worker
+-keepclassmembers class com.example.data.ai.OnDeviceTutorEngine$JsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.example.data.ai.OnDeviceTutorEngine$JsBridge { *; }
+
+# Keep Room database, entities, type converters, and KSP-generated implementations
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase$Callback { *; }
+-keepclassmembers class com.example.data.local.** { *; }
+
+# Keep BuildConfig fields
+-keep class com.example.BuildConfig { *; }
+
+# Kotlin Coroutines standard ServiceLoader & exception handling rules
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.flow.**
+

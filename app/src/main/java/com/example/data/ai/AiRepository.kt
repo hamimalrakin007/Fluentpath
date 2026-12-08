@@ -164,7 +164,8 @@ interface AiRepository {
  * is configured in the AI Studio Secrets panel.
  */
 class SelfSufficientAiRepository(
-    private val geminiClient: GeminiRestClient = GeminiRestClient()
+    private val geminiClient: GeminiRestClient = GeminiRestClient(),
+    private val localTutorEngine: OnDeviceTutorEngine? = null
 ) : AiRepository {
 
     // --- Compact JSON Schema Helpers for Direct REST ---
@@ -756,43 +757,15 @@ class SelfSufficientAiRepository(
         weaknesses: List<WeaknessRecordEntity>,
         onStreamingText: (String) -> Unit
     ): TutorChatMessage {
-        val weaknessSummary = weaknesses.take(3).joinToString("; ") {
-            "${it.category} (${it.masteryPercent}% mastered)"
-        }.ifBlank { "No weaknesses logged yet" }
-
-        val turns = buildList {
-            add(
-                RestChatTurn(
-                    role = "user",
-                    text = "Learner Context — Name: ${profile.name}, Track: ${profile.ieltsTrack}, " +
-                        "Estimated Overall: Band ${profile.estimatedOverallBand}, Target: Band ${profile.targetOverallBand}, " +
-                        "Daily budget: ${profile.dailyStudyMinutes} min, Explanation language: ${profile.explanationLanguage}, " +
-                        "Teaching mode: ${profile.teachingMode}, Top tracked weaknesses: $weaknessSummary."
-                )
-            )
-            add(
-                RestChatTurn(
-                    role = "model",
-                    text = "Understood. I will personalize all English and IELTS guidance to ${profile.name}'s profile and weaknesses."
-                )
-            )
-            history.takeLast(8).forEach { msg ->
-                add(RestChatTurn(role = if (msg.isUser) "user" else "model", text = msg.text))
-            }
-            add(RestChatTurn(role = "user", text = question))
-        }
-
-        val fullReply = geminiClient.generateChatText(
-            systemPrompt = "You are FluentPath AI, a warm, evidence-based personal English & IELTS tutor grounded in learning science " +
-                "(spaced repetition, active recall, scaffolding, anxiety reduction). Never shame mistakes. " +
-                "Give crisp, structured, actionable guidance in plain readable text without excessive markdown.",
-            turns = turns
+        val engine = localTutorEngine
+            ?: throw IllegalStateException("On-device Personal AI Tutor engine is initializing. Please try again.")
+        return engine.streamTutorReply(
+            history = history,
+            question = question,
+            profile = profile,
+            weaknesses = weaknesses,
+            onStreamingText = onStreamingText
         )
-        if (fullReply.isBlank()) {
-            throw IllegalStateException("AI coach returned an empty response. Please try again.")
-        }
-        onStreamingText(fullReply)
-        return TutorChatMessage(isUser = false, text = fullReply)
     }
 
     override suspend fun enrichDictionarySense(

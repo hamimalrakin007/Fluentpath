@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.ai.DailyWordEntry
 import com.example.data.dictionary.DictionaryEntry
 import com.example.data.dictionary.WiktionaryDictionaryClient
+import com.example.data.epa.EpaResultReport
 import com.example.data.local.DictionaryCacheEntity
 import com.example.data.local.FluentPathDatabase
 import com.example.data.local.LearnerProfileEntity
@@ -18,6 +19,7 @@ import com.example.data.model.TeachingMode
 import com.example.data.model.VocabStage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.Calendar
 import kotlin.math.roundToInt
 
 class LearningRepository(private val db: FluentPathDatabase) {
@@ -35,11 +37,14 @@ class LearningRepository(private val db: FluentPathDatabase) {
     val vocabCards: Flow<List<VocabCardEntity>> = vocabDao.observeAllCards()
     val weaknesses: Flow<List<WeaknessRecordEntity>> = weaknessDao.observeAllWeaknesses()
     val recentSessions: Flow<List<PracticeSessionEntity>> = sessionDao.observeRecentSessions()
+    val allSessions: Flow<List<PracticeSessionEntity>> = sessionDao.observeAllSessions()
     val writingDrafts: Flow<List<WritingDraftEntity>> = draftDao.observeDrafts()
+    val allWritingDrafts: Flow<List<WritingDraftEntity>> = draftDao.observeAllDrafts()
     val cachedDictionaryEntries: Flow<List<DictionaryCacheEntity>> = dictionaryDao.observeRecentEntries()
 
     suspend fun ensureSeeded() {
-        if (profileDao.getProfileOnce() == null) {
+        val existingProfile = profileDao.getProfileOnce()
+        if (existingProfile == null) {
             profileDao.upsertProfile(LearnerProfileEntity())
         }
         val now = System.currentTimeMillis()
@@ -54,8 +59,39 @@ class LearningRepository(private val db: FluentPathDatabase) {
         if (missingPracticalTracks.isNotEmpty()) {
             weaknessDao.insertAll(missingPracticalTracks)
         }
-        if (sessionDao.count() == 0) {
-            sessionDao.insertAll(defaultSessionSeed(now))
+
+        // Clean up legacy untouched demo seed sessions/stats so new/existing empty profiles track 0% accurately
+        val currentSessions = sessionDao.getAllSessionsOnce()
+        val legacySeedTitles = setOf(
+            "Part 2: Memorable Journey",
+            "Urban Microclimates (TFNG)",
+            "Task 2: Digital Communication"
+        )
+        val hasOnlyLegacySeeds = currentSessions.isNotEmpty() &&
+            currentSessions.all { it.title in legacySeedTitles } &&
+            existingProfile?.totalMinutesStudied == 95 &&
+            existingProfile.currentStreakDays == 3
+
+        if (hasOnlyLegacySeeds) {
+            sessionDao.deleteAll()
+            profileDao.upsertProfile(
+                existingProfile!!.copy(
+                    skillTreeLevel = 1,
+                    recentSuccessRate = 0f,
+                    currentStreakDays = 0,
+                    totalMinutesStudied = 0
+                )
+            )
+        } else if (currentSessions.isEmpty() && existingProfile != null &&
+            (existingProfile.currentStreakDays > 0 || existingProfile.totalMinutesStudied > 0 || existingProfile.recentSuccessRate > 0f)
+        ) {
+            profileDao.upsertProfile(
+                existingProfile.copy(
+                    currentStreakDays = 0,
+                    totalMinutesStudied = 0,
+                    recentSuccessRate = 0f
+                )
+            )
         }
     }
 
@@ -69,6 +105,19 @@ class LearningRepository(private val db: FluentPathDatabase) {
         explanationLanguage: String,
         teachingMode: TeachingMode
     ) {
+        // Every new user starts with a fresh progress baseline (keeping only an EPA test taken during onboarding)
+        sessionDao.deleteNonPlacementSessions()
+        draftDao.deleteAll()
+
+        val remainingSessions = sessionDao.getAllSessionsOnce()
+        val initialMinutes = remainingSessions.sumOf { it.durationMinutes }
+        val initialStreak = computeConsecutiveStreakDays(remainingSessions.map { it.timestampMs })
+        val initialSuccess = if (remainingSessions.isEmpty()) {
+            0f
+        } else {
+            (remainingSessions.map { it.accuracyPercent }.average() / 100.0).toFloat()
+        }
+
         val current = profileDao.getProfileOnce() ?: LearnerProfileEntity()
         val base = proficiency.baselineBand
         profileDao.upsertProfile(
@@ -87,12 +136,27 @@ class LearningRepository(private val db: FluentPathDatabase) {
                 explanationLanguage = explanationLanguage,
                 teachingMode = teachingMode.name,
                 skillTreeLevel = proficiency.initialSkillLevel,
+                recentSuccessRate = initialSuccess,
+                currentStreakDays = initialStreak,
+                totalMinutesStudied = initialMinutes,
                 estSpeakingBand = base,
                 estWritingBand = (base - 0.5).coerceAtLeast(4.0),
                 estReadingBand = base,
                 estListeningBand = base
             )
         )
+    }
+
+    suspend fun resetForNewUser() {
+        val now = System.currentTimeMillis()
+        sessionDao.deleteAll()
+        draftDao.deleteAll()
+        dictionaryDao.deleteAll()
+        vocabDao.deleteAll()
+        vocabDao.insertAll(defaultVocabSeed(now))
+        weaknessDao.deleteAll()
+        weaknessDao.insertAll(GrammarTrackCatalog.practicalSeeds(now))
+        profileDao.upsertProfile(LearnerProfileEntity())
     }
 
     suspend fun updateTeachingMode(mode: TeachingMode) {
@@ -105,7 +169,8 @@ class LearningRepository(private val db: FluentPathDatabase) {
         targetOverall: Double,
         dailyMinutes: Int,
         examDateLabel: String,
-        explanationLanguage: String
+        explanationLanguage: String,
+        proficiency: ProficiencyLevel? = null
     ) {
         val current = profileDao.getProfileOnce() ?: LearnerProfileEntity()
         profileDao.upsertProfile(
@@ -114,14 +179,47 @@ class LearningRepository(private val db: FluentPathDatabase) {
                 targetOverallBand = targetOverall,
                 dailyStudyMinutes = dailyMinutes,
                 examDateLabel = examDateLabel,
-                explanationLanguage = explanationLanguage
+                explanationLanguage = explanationLanguage,
+                proficiencyLevel = proficiency?.name ?: current.proficiencyLevel
             )
+        )
+    }
+
+    suspend fun updateTargetBand(targetOverall: Double) {
+        val current = profileDao.getProfileOnce() ?: LearnerProfileEntity()
+        val snapped = ((targetOverall.coerceIn(5.0, 9.0) * 2.0).let { kotlin.math.round(it) }) / 2.0
+        profileDao.upsertProfile(
+            current.copy(targetOverallBand = snapped)
         )
     }
 
     suspend fun updateConfidenceReflection(rating: Int) {
         val current = profileDao.getProfileOnce() ?: LearnerProfileEntity()
         profileDao.upsertProfile(current.copy(confidenceRating = rating.coerceIn(1, 5)))
+    }
+
+    suspend fun applyEpaPlacementResult(report: EpaResultReport) {
+        val current = profileDao.getProfileOnce() ?: LearnerProfileEntity()
+        val mappedProficiency = report.indicativeCefr.toAppProficiencyLevel()
+        val skillBandMap = report.skillBreakdowns.associate { it.skillName to it.indicativeCefr.toEstimatedIeltsBand() }
+        profileDao.upsertProfile(
+            current.copy(
+                proficiencyLevel = mappedProficiency.name,
+                skillTreeLevel = mappedProficiency.initialSkillLevel,
+                estSpeakingBand = skillBandMap["Speaking"] ?: report.indicativeCefr.toEstimatedIeltsBand(),
+                estWritingBand = skillBandMap["Writing"] ?: report.indicativeCefr.toEstimatedIeltsBand(),
+                estReadingBand = skillBandMap["Reading"] ?: report.indicativeCefr.toEstimatedIeltsBand(),
+                estListeningBand = skillBandMap["Listening"] ?: report.indicativeCefr.toEstimatedIeltsBand()
+            )
+        )
+        recordPracticeSession(
+            module = "Placement Test",
+            title = "EPA Set ${report.setNumber} · ${report.indicativeCefr.code} (${report.totalScore}/100)",
+            estimatedBand = report.indicativeCefr.toEstimatedIeltsBand(),
+            accuracyPercent = report.totalScore,
+            durationMinutes = 15,
+            summaryNote = "Strongest: ${report.strongestSkill} · Focus: ${report.improvementArea}"
+        )
     }
 
     /**
@@ -447,6 +545,7 @@ class LearningRepository(private val db: FluentPathDatabase) {
         mistakeCause: String? = null,
         summaryNote: String
     ) {
+        val now = System.currentTimeMillis()
         sessionDao.insert(
             PracticeSessionEntity(
                 module = module,
@@ -456,27 +555,37 @@ class LearningRepository(private val db: FluentPathDatabase) {
                 durationMinutes = durationMinutes.coerceAtLeast(1),
                 mistakeCause = mistakeCause,
                 summaryNote = summaryNote,
-                timestampMs = System.currentTimeMillis()
+                timestampMs = now
             )
         )
 
+        val allRecorded = sessionDao.getAllSessionsOnce()
+        val realStreak = computeConsecutiveStreakDays(allRecorded.map { it.timestampMs }, now)
+        val realTotalMinutes = allRecorded.sumOf { it.durationMinutes }
+
         // Exponentially blend recentSuccessRate & update module band estimate smoothly
         val profile = profileDao.getProfileOnce() ?: LearnerProfileEntity()
-        val blendedSuccess = (profile.recentSuccessRate * 0.7f) + ((accuracyPercent / 100f) * 0.3f)
+        val rawAcc = accuracyPercent.coerceIn(0, 100) / 100f
+        val blendedSuccess = if (profile.recentSuccessRate <= 0f || allRecorded.size <= 1) {
+            rawAcc
+        } else {
+            (profile.recentSuccessRate * 0.7f) + (rawAcc * 0.3f)
+        }
         val updatedSpeaking = if (module == "Speaking" && estimatedBand != null) estimatedBand else profile.estSpeakingBand
         val updatedWriting = if (module == "Writing" && estimatedBand != null) estimatedBand else profile.estWritingBand
         val updatedReading = if (module == "Reading" && estimatedBand != null) estimatedBand else profile.estReadingBand
         val updatedListening = if (module == "Listening" && estimatedBand != null) estimatedBand else profile.estListeningBand
 
         val newTreeLevel = when {
-            blendedSuccess >= 0.90f && profile.totalMinutesStudied > 150 -> (profile.skillTreeLevel + 1).coerceAtMost(5)
+            blendedSuccess >= 0.90f && realTotalMinutes > 150 -> (profile.skillTreeLevel + 1).coerceAtMost(5)
             else -> profile.skillTreeLevel
         }
 
         profileDao.upsertProfile(
             profile.copy(
                 recentSuccessRate = blendedSuccess.coerceIn(0.25f, 1f),
-                totalMinutesStudied = profile.totalMinutesStudied + durationMinutes.coerceAtLeast(1),
+                currentStreakDays = realStreak,
+                totalMinutesStudied = realTotalMinutes,
                 skillTreeLevel = newTreeLevel,
                 estSpeakingBand = updatedSpeaking,
                 estWritingBand = updatedWriting,
@@ -484,6 +593,36 @@ class LearningRepository(private val db: FluentPathDatabase) {
                 estListeningBand = updatedListening
             )
         )
+    }
+
+    private fun computeConsecutiveStreakDays(
+        timestampsMs: List<Long>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        if (timestampsMs.isEmpty()) return 0
+        val cal = Calendar.getInstance()
+        val dayKeys = timestampsMs.mapTo(HashSet()) { ts ->
+            cal.timeInMillis = ts
+            cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        }
+
+        cal.timeInMillis = nowMs
+        val todayKey = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        if (todayKey !in dayKeys) {
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+
+        var streak = 0
+        while (true) {
+            val key = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+            if (key in dayKeys) {
+                streak++
+                cal.add(Calendar.DAY_OF_YEAR, -1)
+            } else {
+                break
+            }
+        }
+        return streak
     }
 
     private fun defaultVocabSeed(now: Long): List<VocabCardEntity> = listOf(
@@ -549,8 +688,8 @@ class LearningRepository(private val db: FluentPathDatabase) {
             commonMistake = "Requires an evidence-based claim as its object (e.g., 'substantiate a view').",
             category = "Academic",
             stage = VocabStage.RECALL.name,
-            intervalDays = 3,
-            nextReviewEpochMs = now + 86_400_000L
+            intervalDays = 1,
+            nextReviewEpochMs = now
         ),
         VocabCardEntity(
             word = "Disparity",
@@ -563,7 +702,7 @@ class LearningRepository(private val db: FluentPathDatabase) {
             category = "Topic-Specific",
             stage = VocabStage.RECOGNITION.name,
             intervalDays = 1,
-            nextReviewEpochMs = now + 172_800_000L
+            nextReviewEpochMs = now
         ),
         VocabCardEntity(
             word = "Phase out",
@@ -576,43 +715,10 @@ class LearningRepository(private val db: FluentPathDatabase) {
             category = "Phrasal Verb",
             stage = VocabStage.RECOGNITION.name,
             intervalDays = 1,
-            nextReviewEpochMs = now + 259_200_000L
+            nextReviewEpochMs = now
         )
     )
 
     private fun defaultWeaknessSeed(now: Long): List<WeaknessRecordEntity> =
         GrammarTrackCatalog.practicalSeeds(now)
-
-    private fun defaultSessionSeed(now: Long): List<PracticeSessionEntity> = listOf(
-        PracticeSessionEntity(
-            module = "Speaking",
-            title = "Part 2: Memorable Journey",
-            estimatedBand = 6.5,
-            accuracyPercent = 76,
-            durationMinutes = 12,
-            mistakeCause = "Grammar",
-            summaryNote = "Clear fluency; focus on past-tense storytelling & avoiding 'very' repetition.",
-            timestampMs = now - 86_400_000L
-        ),
-        PracticeSessionEntity(
-            module = "Reading",
-            title = "Urban Microclimates (TFNG)",
-            estimatedBand = 6.5,
-            accuracyPercent = 75,
-            durationMinutes = 10,
-            mistakeCause = "Strategy",
-            summaryNote = "3/4 accurate; reviewed False vs Not Given boundary.",
-            timestampMs = now - 172_800_000L
-        ),
-        PracticeSessionEntity(
-            module = "Writing",
-            title = "Task 2: Digital Communication",
-            estimatedBand = 6.0,
-            accuracyPercent = 72,
-            durationMinutes = 25,
-            mistakeCause = "Grammar",
-            summaryNote = "Strong thesis; revised subject-verb agreement and supporting example.",
-            timestampMs = now - 259_200_000L
-        )
-    )
 }

@@ -24,10 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -35,24 +31,20 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,13 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.ai.ExamPacing
 import com.example.data.ai.ExaminerStage
@@ -83,17 +76,23 @@ import com.example.data.voice.AcousticMetrics
 import com.example.ui.ExaminerSimulatorUiState
 import com.example.ui.components.AiErrorBanner
 import com.example.ui.components.AnimatedAudioWave
+import com.example.ui.components.AtelierCard
+import com.example.ui.components.AtelierDarkHeroCard
+import com.example.ui.components.AtelierSubpageHeader
+import com.example.ui.components.AtelierTagPill
+import com.example.ui.components.AudioPlayPausePill
 import com.example.ui.components.LiveSpeechCaptionPill
 import com.example.ui.components.MicPermissionStatusCard
-import com.example.ui.components.editorialBackdrop
 import com.example.ui.theme.CautionAmber
+import com.example.ui.theme.DarkSlateContainer
+import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalFluentPathDarkTheme
 import com.example.ui.theme.MasteryEmerald
 import com.example.ui.theme.OxfordTeal
-import com.example.ui.theme.OxfordTealBright
-import com.example.ui.theme.OxfordTealDeep
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.WarmGold
+import com.example.ui.theme.WarmSandContainer
 import com.example.util.AudioClipRecorder
 import com.example.util.ExaminerAccent
 import com.example.util.TtsSpeaker
@@ -101,7 +100,7 @@ import com.example.util.VoiceCaptureController
 import com.example.util.rememberMicrophonePermissionState
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExaminerSimulatorScreen(
     profile: LearnerProfileEntity,
@@ -119,21 +118,21 @@ fun ExaminerSimulatorScreen(
 ) {
     val context = LocalContext.current
     var accent by remember { mutableStateOf(ExaminerAccent.BRITISH) }
-    var strictExamMode by remember { mutableStateOf(false) }
-    var showLiveTelemetry by remember { mutableStateOf(true) }
+    var autoAccentMode by remember { mutableStateOf(true) }
+    var autoSpeakFollowUp by remember { mutableStateOf(true) }
+    var strictExamMode by remember { mutableStateOf(true) }
     var showTypedFallback by remember { mutableStateOf(false) }
     var typedAnswer by remember { mutableStateOf("") }
     var capturedSpokenText by remember { mutableStateOf("") }
     var livePartialText by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
-    var isExaminerSpeaking by remember { mutableStateOf(false) }
     var audioLevel by remember { mutableFloatStateOf(0f) }
     var recordingNotice by remember { mutableStateOf<String?>(null) }
     var pendingRecordAfterPermission by remember { mutableStateOf(false) }
 
-    val ttsSpeaker = remember {
-        TtsSpeaker(context) { speaking -> isExaminerSpeaking = speaking }
-    }
+    val ttsSpeaker = remember { TtsSpeaker(context) }
+    val playbackSnap by ttsSpeaker.playbackState.collectAsStateWithLifecycle()
+    val examinerAudioKey = "examiner_q_${state.stage.name}"
     val audioClipRecorder = remember { AudioClipRecorder(context) }
     val voiceController = remember {
         VoiceCaptureController(
@@ -234,19 +233,18 @@ fun ExaminerSimulatorScreen(
         }
     }
 
-    // Automatically speak every new examiner prompt aloud
-    LaunchedEffect(state.stage, state.currentExaminerPrompt) {
-        if (state.stage != ExaminerStage.LOBBY &&
+    LaunchedEffect(state.stage, state.currentExaminerPrompt, autoSpeakFollowUp) {
+        if (autoSpeakFollowUp &&
+            state.stage != ExaminerStage.LOBBY &&
             state.stage != ExaminerStage.FINAL_REPORT &&
             state.currentExaminerPrompt.isNotBlank()
         ) {
             recordingNotice = null
             typedAnswer = ""
-            ttsSpeaker.speak(state.currentExaminerPrompt, accent)
+            ttsSpeaker.speak(state.currentExaminerPrompt, accent, key = examinerAudioKey)
         }
     }
 
-    // Countdown timer for Part 2 Prep phase (auto-advances to Part 2 Speaking at 00:00)
     LaunchedEffect(state.stage, state.pacing) {
         if (state.stage == ExaminerStage.PART_2_PREP) {
             var left = state.pacing.part2PrepSeconds
@@ -260,7 +258,6 @@ fun ExaminerSimulatorScreen(
         }
     }
 
-    // Countdown timer during active audio recording (auto-stops & evaluates at 00:00!)
     LaunchedEffect(isRecording, state.stage) {
         if (isRecording) {
             while (isRecording && secondsRemaining > 0) {
@@ -273,7 +270,6 @@ fun ExaminerSimulatorScreen(
         }
     }
 
-    // Smooth real-time hardware microphone amplitude metering when fallback WAV recorder is active
     LaunchedEffect(isRecording) {
         if (isRecording && !useOnDeviceStt) {
             while (isRecording) {
@@ -294,525 +290,396 @@ fun ExaminerSimulatorScreen(
         if (state.stage == ExaminerStage.LOBBY) onBack() else onResetExam()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.lab_examiner_title), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = state.stage.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            audioClipRecorder.stopAndDiscard()
-                            isRecording = false
-                            ttsSpeaker.stop()
-                            onBack()
-                        },
-                        modifier = Modifier.testTag("examiner_back_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                    }
-                },
-                actions = {
-                    if (state.stage != ExaminerStage.LOBBY && state.stage != ExaminerStage.FINAL_REPORT && state.turns.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                if (isRecording) {
-                                    audioClipRecorder.stopAndDiscard()
-                                    isRecording = false
-                                }
-                                onFinishEarly()
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        when {
+            state.stage == ExaminerStage.LOBBY -> {
+                ExaminerLobbyView(
+                    state = state,
+                    accent = accent,
+                    autoAccentMode = autoAccentMode,
+                    autoSpeakFollowUp = autoSpeakFollowUp,
+                    strictExamMode = strictExamMode,
+                    micPermissionGranted = micPermission.isGranted,
+                    micPermissionCard = { MicPermissionStatusCard(permissionState = micPermission) },
+                    onSelectAutoAccent = {
+                        autoAccentMode = true
+                        accent = ExaminerAccent.BRITISH
+                    },
+                    onSelectAccent = {
+                        autoAccentMode = false
+                        accent = it
+                    },
+                    onToggleAutoSpeak = { autoSpeakFollowUp = it },
+                    onToggleStrictMode = { strictExamMode = it },
+                    onSelectTopic = onSelectTopic,
+                    onSelectPacing = onSelectPacing,
+                    onStartMock = onStartMock,
+                    onBack = onBack
+                )
+            }
+
+            state.isCompilingReport -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(54.dp),
+                        strokeWidth = 4.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Text(
+                        text = "Compiling Official-Style Band Report",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FrauncesFontFamily)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Scoring fluency, pronunciation, lexical range & grammar across Parts 1–3...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            state.stage == ExaminerStage.FINAL_REPORT && state.finalReport != null -> {
+                ExaminerReportContent(
+                    profile = profile,
+                    topicPack = state.selectedTopic,
+                    report = state.finalReport,
+                    turns = state.turns,
+                    onStartNextActivity = onNavigateNextActivity,
+                    onRetakeExam = onResetExam,
+                    onBack = onBack
+                )
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 720.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        AtelierSubpageHeader(
+                            title = "IELTS Mock",
+                            subtitle = state.stage.label,
+                            onBack = {
+                                audioClipRecorder.stopAndDiscard()
+                                isRecording = false
+                                ttsSpeaker.stop()
+                                onBack()
                             },
-                            enabled = !state.isEvaluatingTurn && !state.isCompilingReport,
-                            modifier = Modifier.testTag("examiner_finish_early")
-                        ) {
-                            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Finish & Score")
-                        }
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .editorialBackdrop()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            when {
-                state.stage == ExaminerStage.LOBBY -> {
-                    ExaminerLobbyView(
-                        state = state,
-                        accent = accent,
-                        strictExamMode = strictExamMode,
-                        showLiveTelemetry = showLiveTelemetry && !strictExamMode,
-                        micPermissionGranted = micPermission.isGranted,
-                        micPermissionCard = { MicPermissionStatusCard(permissionState = micPermission) },
-                        onSelectAccent = { accent = it },
-                        onToggleStrictMode = { strict ->
-                            strictExamMode = strict
-                            if (strict) showLiveTelemetry = false
-                        },
-                        onToggleTelemetry = { showLiveTelemetry = it },
-                        onSelectTopic = onSelectTopic,
-                        onSelectPacing = onSelectPacing,
-                        onStartMock = onStartMock
-                    )
-                }
-
-                state.isCompilingReport -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(54.dp),
-                            strokeWidth = 4.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Text("Compiling Official-Style Band Report", style = MaterialTheme.typography.headlineSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Compiling your on-device voice fluency, pronunciation, vocabulary, and grammar across Parts 1–3...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                state.stage == ExaminerStage.FINAL_REPORT && state.finalReport != null -> {
-                    ExaminerReportContent(
-                        profile = profile,
-                        topicPack = state.selectedTopic,
-                        report = state.finalReport,
-                        turns = state.turns,
-                        onStartNextActivity = onNavigateNextActivity,
-                        onRetakeExam = onResetExam
-                    )
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 720.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // 1. Refined 3-Part Exam Visual Stepper
-                        item {
-                            ExaminerStageStepper(
-                                stage = state.stage,
-                                completedTurns = state.turns.size
-                            )
-                        }
-
-                        if (!micPermission.isGranted) {
-                            item { MicPermissionStatusCard(permissionState = micPermission) }
-                        }
-
-                        // 2. Examiner Speaking Card
-                        item {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
-                                shadowElevation = 4.dp
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            Brush.linearGradient(listOf(OxfordTealDeep, OxfordTeal))
-                                        )
-                                        .padding(18.dp)
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = WarmGold.copy(alpha = 0.24f)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Gavel,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFFFFE5B4),
-                                                        modifier = Modifier.padding(7.dp).size(18.dp)
-                                                    )
-                                                }
-                                                Column {
-                                                    Text(
-                                                        text = "IELTS EXAMINER · ${accent.label.uppercase()}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = Color(0xFFFFE5B4)
-                                                    )
-                                                    Text(
-                                                        text = if (isExaminerSpeaking) "Speaking aloud..." else "Listening for your response",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = Color(0xFFB7ECE1)
-                                                    )
-                                                }
+                            backTestTag = "examiner_back_button",
+                            trailingContent = {
+                                if (state.turns.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            if (isRecording) {
+                                                audioClipRecorder.stopAndDiscard()
+                                                isRecording = false
                                             }
-                                            OutlinedButton(
-                                                onClick = { ttsSpeaker.speak(state.currentExaminerPrompt, accent) },
-                                                shape = CircleShape,
-                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                                modifier = Modifier.testTag("examiner_replay_question")
-                                            ) {
-                                                Icon(
-                                                    Icons.AutoMirrored.Rounded.VolumeUp,
-                                                    contentDescription = stringResource(R.string.cd_play_audio),
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Replay", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                        Text(
-                                            text = state.currentExaminerPrompt,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3. Part 2 Official Cue Card & Prep Scratchpad (when in Part 2)
-                        if (state.stage == ExaminerStage.PART_2_PREP || state.stage == ExaminerStage.PART_2_SPEAKING) {
-                            item {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.5.dp, WarmGold.copy(alpha = 0.6f))
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            onFinishEarly()
+                                        },
+                                        enabled = !state.isEvaluatingTurn && !state.isCompilingReport,
+                                        modifier = Modifier.testTag("examiner_finish_early")
                                     ) {
-                                        Text(
-                                            text = "PART 2 OFFICIAL CUE CARD",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = state.selectedTopic.part2CueTitle,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        state.selectedTopic.part2CueBullets.forEach { bullet ->
-                                            Text(
-                                                text = "• $bullet",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (state.stage == ExaminerStage.PART_2_PREP) {
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            OutlinedTextField(
-                                                value = state.part2Notes,
-                                                onValueChange = onUpdatePart2Notes,
-                                                label = { Text("Quick bullet notes (1-minute scratchpad)") },
-                                                placeholder = { Text("Jot keywords: where, who, turning point, reflection...") },
-                                                minLines = 3,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("examiner_prep_notes")
-                                            )
-                                        } else if (state.part2Notes.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainer
-                                            ) {
-                                                Column(modifier = Modifier.padding(12.dp)) {
-                                                    Text("YOUR PREP NOTES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                                    Text(state.part2Notes, style = MaterialTheme.typography.bodySmall)
-                                                }
-                                            }
-                                        }
+                                        Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Finish", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
-                        }
+                        )
+                    }
 
-                        // 4. Countdown Clock & Live Audio Capture Deck
-                        item {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(
-                                    if (isRecording) 2.dp else 1.dp,
-                                    if (isRecording) TerracottaAccent else MaterialTheme.colorScheme.outlineVariant
-                                )
+                    item {
+                        ExaminerStageStepper(
+                            stage = state.stage,
+                            completedTurns = state.turns.size
+                        )
+                    }
+
+                    if (!micPermission.isGranted) {
+                        item { MicPermissionStatusCard(permissionState = micPermission) }
+                    }
+
+                    // Examiner Prompt Dark Hero Card
+                    item {
+                        AtelierDarkHeroCard {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val elapsedSeconds = (stageBudgetSeconds - secondsRemaining).coerceAtLeast(0)
-
-                                    CountdownRingTimer(
-                                        secondsRemaining = secondsRemaining,
-                                        totalSeconds = stageBudgetSeconds,
-                                        isRecording = isRecording,
-                                        isPrep = state.stage == ExaminerStage.PART_2_PREP
-                                    )
-
-                                    if (state.stage == ExaminerStage.PART_2_SPEAKING) {
-                                        Part2PacingChip(elapsedSeconds = elapsedSeconds)
-                                    }
-
-                                    if (state.stage == ExaminerStage.PART_2_PREP) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Gavel,
+                                            contentDescription = null,
+                                            tint = Color(0xFFD5C48D),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                         Text(
-                                            text = "Organize 3–4 keywords. Recording opens automatically when time reaches 00:00.",
+                                            text = "EXAMINER · ${accent.label.uppercase()}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            color = Color(0xFFD5C48D)
+                                        )
+                                    }
+                                    AudioPlayPausePill(
+                                        isPlaying = playbackSnap.isPlayingKey(examinerAudioKey),
+                                        isPaused = playbackSnap.isPausedKey(examinerAudioKey),
+                                        idleLabel = "Replay",
+                                        onDarkSurface = true,
+                                        onClick = {
+                                            ttsSpeaker.togglePlayPause(
+                                                key = examinerAudioKey,
+                                                text = state.currentExaminerPrompt,
+                                                accent = accent
+                                            )
+                                        },
+                                        testTagValue = "examiner_replay_question"
+                                    )
+                                }
+                                Text(
+                                    text = state.currentExaminerPrompt,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FrauncesFontFamily),
+                                    color = Color(0xFFFAF7ED)
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.stage == ExaminerStage.PART_2_PREP || state.stage == ExaminerStage.PART_2_SPEAKING) {
+                        item {
+                            AtelierCard {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "PART 2 OFFICIAL CUE CARD",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = state.selectedTopic.part2CueTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FrauncesFontFamily)
+                                    )
+                                    state.selectedTopic.part2CueBullets.forEach { bullet ->
+                                        Text(
+                                            text = "• $bullet",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                    if (state.stage == ExaminerStage.PART_2_PREP) {
+                                        OutlinedTextField(
+                                            value = state.part2Notes,
+                                            onValueChange = onUpdatePart2Notes,
+                                            label = { Text("Quick bullet notes") },
+                                            minLines = 3,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("examiner_prep_notes")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Audio Capture & Timer Card
+                    item {
+                        AtelierCard {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = String.format("%02d:%02d", secondsRemaining / 60, secondsRemaining % 60),
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontSize = 36.sp
+                                    ),
+                                    color = if (isRecording) TerracottaAccent else MaterialTheme.colorScheme.primary
+                                )
+                                LinearProgressIndicator(
+                                    progress = {
+                                        if (stageBudgetSeconds <= 0) 0f
+                                        else (secondsRemaining.toFloat() / stageBudgetSeconds).coerceIn(0f, 1f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                                )
+
+                                if (state.stage == ExaminerStage.PART_2_PREP) {
+                                    Button(
+                                        onClick = onBeginPart2Speaking,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .testTag("examiner_start_part2_early")
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Begin 2-Minute Long Turn")
+                                    }
+                                } else {
+                                    AnimatedAudioWave(
+                                        isActive = isRecording,
+                                        audioLevel = audioLevel,
+                                        barColor = if (isRecording) TerracottaAccent else MaterialTheme.colorScheme.primary
+                                    )
+                                    AnimatedVisibility(visible = isRecording && useOnDeviceStt) {
+                                        val previewCaption = listOf(capturedSpokenText, livePartialText)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" ")
+                                        LiveSpeechCaptionPill(
+                                            statusLabel = "Live capture (${accent.label})...",
+                                            partialText = previewCaption,
+                                            isTranscribing = false
+                                        )
+                                    }
+
+                                    if (state.isEvaluatingTurn) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            Text("Scoring spoken response...", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    } else {
                                         Button(
-                                            onClick = onBeginPart2Speaking,
+                                            onClick = {
+                                                if (isRecording) {
+                                                    stopAndEvaluateRecording()
+                                                } else if (micPermission.isGranted) {
+                                                    startAudioRecording()
+                                                } else if (micPermission.wasDeniedPermanently) {
+                                                    micPermission.openAppSettings()
+                                                } else {
+                                                    pendingRecordAfterPermission = true
+                                                    micPermission.requestPermission()
+                                                }
+                                            },
+                                            colors = if (isRecording) {
+                                                ButtonDefaults.buttonColors(containerColor = TerracottaAccent)
+                                            } else {
+                                                ButtonDefaults.buttonColors()
+                                            },
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(52.dp)
-                                                .testTag("examiner_start_part2_early")
+                                                .testTag("examiner_record_button")
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("I'm Ready — Begin 2-Minute Long Turn")
-                                        }
-                                    } else {
-                                        AnimatedAudioWave(
-                                            isActive = isRecording,
-                                            audioLevel = audioLevel,
-                                            barColor = if (isRecording) TerracottaAccent else MaterialTheme.colorScheme.primary
-                                        )
-
-                                        AnimatedVisibility(visible = isRecording && useOnDeviceStt) {
-                                            val previewCaption = listOf(capturedSpokenText, livePartialText)
-                                                .filter { it.isNotBlank() }
-                                                .joinToString(" ")
-                                            LiveSpeechCaptionPill(
-                                                statusLabel = "On-device voice capture active (${accent.label})...",
-                                                partialText = previewCaption,
-                                                isTranscribing = false
+                                            Icon(
+                                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                contentDescription = stringResource(R.string.cd_mic_record)
                                             )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(if (isRecording) "Stop & Evaluate Audio" else "Start Spoken Answer")
                                         }
+                                        if (!isRecording) {
+                                            TextButton(
+                                                onClick = { showTypedFallback = !showTypedFallback },
+                                                modifier = Modifier.testTag("examiner_toggle_typed_fallback")
+                                            ) {
+                                                Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(if (showTypedFallback) "Hide Typed Fallback" else "Type Response Instead")
+                                            }
+                                        }
+                                    }
 
-                                        if (state.isEvaluatingTurn) {
+                                    recordingNotice?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                    }
+
+                                    AnimatedVisibility(visible = showTypedFallback && !state.isEvaluatingTurn) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = typedAnswer,
+                                                onValueChange = { typedAnswer = it },
+                                                label = { Text("Typed response fallback") },
+                                                minLines = 3,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxWidth().testTag("examiner_typed_input")
+                                            )
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                modifier = Modifier.padding(vertical = 8.dp)
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                                                Text(
-                                                    text = "Analyzing on-device voice telemetry & preparing next question...",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        } else {
-                                            Button(
-                                                onClick = {
-                                                    if (isRecording) {
-                                                        stopAndEvaluateRecording()
-                                                    } else if (micPermission.isGranted) {
-                                                        startAudioRecording()
-                                                    } else if (micPermission.wasDeniedPermanently) {
-                                                        micPermission.openAppSettings()
-                                                    } else {
-                                                        pendingRecordAfterPermission = true
-                                                        micPermission.requestPermission()
-                                                    }
-                                                },
-                                                colors = if (isRecording) {
-                                                    ButtonDefaults.buttonColors(containerColor = TerracottaAccent)
-                                                } else {
-                                                    ButtonDefaults.buttonColors()
-                                                },
-                                                shape = CircleShape,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(54.dp)
-                                                    .testTag("examiner_record_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                                    contentDescription = stringResource(R.string.cd_mic_record)
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = if (isRecording) "Stop & Evaluate Audio" else "Start Spoken Answer",
-                                                    style = MaterialTheme.typography.titleSmall
-                                                )
-                                            }
-
-                                            if (isRecording && !strictExamMode) {
                                                 TextButton(
+                                                    onClick = { typedAnswer = sampleAnswerForStage(state.stage, state.selectedTopic) },
+                                                    modifier = Modifier.testTag("examiner_load_sample")
+                                                ) {
+                                                    Text("Load Sample")
+                                                }
+                                                OutlinedButton(
                                                     onClick = {
-                                                        voiceController.stopListening()
-                                                        audioClipRecorder.stopAndDiscard()
-                                                        capturedSpokenText = ""
-                                                        livePartialText = ""
-                                                        isRecording = false
-                                                        audioLevel = 0f
-                                                        secondsRemaining = stageBudgetSeconds
-                                                        recordingNotice = "Take discarded. Tap Start Spoken Answer to try again."
+                                                        val elapsed = (stageBudgetSeconds - secondsRemaining).coerceAtLeast(15)
+                                                        onSubmitTurn(null, typedAnswer.trim(), elapsed, accent.label, null)
                                                     },
-                                                    modifier = Modifier.testTag("examiner_discard_retry")
-                                                ) {
-                                                    Text("Discard Take & Restart Timer")
-                                                }
-                                            } else if (!isRecording) {
-                                                TextButton(
-                                                    onClick = { showTypedFallback = !showTypedFallback },
-                                                    modifier = Modifier.testTag("examiner_toggle_typed_fallback")
-                                                ) {
-                                                    Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(if (showTypedFallback) "Hide Typed Fallback" else "No Mic? Type Response Instead")
-                                                }
-                                            }
-                                        }
-
-                                        recordingNotice?.let { notice ->
-                                            Text(
-                                                text = notice,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
-
-                                        AnimatedVisibility(visible = showTypedFallback && !state.isEvaluatingTurn) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedTextField(
-                                                    value = typedAnswer,
-                                                    onValueChange = { typedAnswer = it },
-                                                    label = { Text("Typed response fallback") },
-                                                    placeholder = { Text("Type what you would say to the examiner...") },
-                                                    minLines = 3,
+                                                    enabled = typedAnswer.trim().length >= 8,
                                                     shape = RoundedCornerShape(14.dp),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("examiner_typed_input")
-                                                )
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    modifier = Modifier.weight(1f).testTag("examiner_submit_typed_button")
                                                 ) {
-                                                    TextButton(
-                                                        onClick = {
-                                                            typedAnswer = sampleAnswerForStage(state.stage, state.selectedTopic)
-                                                        },
-                                                        modifier = Modifier.testTag("examiner_load_sample")
-                                                    ) {
-                                                        Text("Load Sample")
-                                                    }
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            val elapsed = (stageBudgetSeconds - secondsRemaining).coerceAtLeast(15)
-                                                            onSubmitTurn(null, typedAnswer.trim(), elapsed, accent.label, null)
-                                                        },
-                                                        enabled = typedAnswer.trim().length >= 8,
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .minimumInteractiveComponentSize()
-                                                            .testTag("examiner_submit_typed_button")
-                                                    ) {
-                                                        Text("Submit Answer")
-                                                    }
+                                                    Text("Submit Answer")
                                                 }
                                             }
                                         }
                                     }
+                                }
 
-                                    state.errorMessage?.let { err ->
-                                        AiErrorBanner(message = err)
-                                    }
+                                state.errorMessage?.let { err ->
+                                    AiErrorBanner(message = err)
                                 }
                             }
                         }
-
-                        // 5. Real-Time Gemini Audio Telemetry Strip (hidden in Strict Official Exam Mode!)
-                        if (!strictExamMode && showLiveTelemetry && state.latestTurnEvaluation != null) {
-                            val latest = state.latestTurnEvaluation
-                            item {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                            Text(
-                                                text = "REAL-TIME AUDIO EVALUATION (LAST TURN)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            LiveBandPill("Fluency", latest.fluencyBand, Modifier.weight(1f))
-                                            LiveBandPill("Lexical", latest.lexicalBand, Modifier.weight(1f))
-                                            LiveBandPill("Grammar", latest.grammarBand, Modifier.weight(1f))
-                                            LiveBandPill("Pronunc.", latest.pronunciationBand, Modifier.weight(1f))
-                                        }
-                                        Text(
-                                            text = "Acoustic notes: ${latest.acousticPronunciationNotes}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Coach cue: ${latest.liveMicroNote}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        item { Spacer(modifier = Modifier.height(20.dp)) }
                     }
+
+                    if (!strictExamMode && state.latestTurnEvaluation != null) {
+                        val latest = state.latestTurnEvaluation
+                        item {
+                            AtelierCard {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            text = "LIVE AUDIO NOTE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(latest.liveMicroNote, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
         }
@@ -824,17 +691,22 @@ fun ExaminerSimulatorScreen(
 private fun ExaminerLobbyView(
     state: ExaminerSimulatorUiState,
     accent: ExaminerAccent,
+    autoAccentMode: Boolean,
+    autoSpeakFollowUp: Boolean,
     strictExamMode: Boolean,
-    showLiveTelemetry: Boolean,
     micPermissionGranted: Boolean,
     micPermissionCard: @Composable () -> Unit,
+    onSelectAutoAccent: () -> Unit,
     onSelectAccent: (ExaminerAccent) -> Unit,
+    onToggleAutoSpeak: (Boolean) -> Unit,
     onToggleStrictMode: (Boolean) -> Unit,
-    onToggleTelemetry: (Boolean) -> Unit,
     onSelectTopic: (ExaminerTopicPack) -> Unit,
     onSelectPacing: (ExamPacing) -> Unit,
-    onStartMock: () -> Unit
+    onStartMock: () -> Unit,
+    onBack: () -> Unit
 ) {
+    val isDark = LocalFluentPathDarkTheme.current
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -842,44 +714,70 @@ private fun ExaminerLobbyView(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 1. Subpage Header (Mockup 15)
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                shadowElevation = 6.dp
-            ) {
-                Box(
+            AtelierSubpageHeader(
+                title = "IELTS Mock",
+                subtitle = "Examiner simulation",
+                onBack = onBack,
+                backTestTag = "examiner_back_button"
+            )
+        }
+
+        // 2. STRICT EXAM MODE Gold Pill + Tagline (Mockup 15)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AtelierTagPill(
+                    text = if (strictExamMode) "STRICT EXAM MODE" else "COACHING EXAM MODE",
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onToggleStrictMode(!strictExamMode) }
+                        .testTag("examiner_strict_mode_switch")
+                )
+                Text(
+                    text = "A timed, structured speaking mock.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // 3. Midnight Forest TIMED IELTS SPEAKING MOCK TEST Hero Card (Mockup 15)
+        item {
+            AtelierDarkHeroCard {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(listOf(OxfordTealDeep, OxfordTeal, OxfordTealBright))
-                        )
-                        .padding(20.dp)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = WarmGold.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = "ON-DEVICE VOICE & ACOUSTIC EVALUATION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFFE5B4),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Text(
-                            text = "IELTS Examiner Simulator",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Experience a full timed 3-part Speaking mock test powered 100% on-device—live speech capture, vocal pacing, pause ratio, filler detection, and native accent playback.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
-                        )
-                    }
+                    Text(
+                        text = "TIMED IELTS SPEAKING MOCK TEST",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            letterSpacing = 1.0.sp,
+                            fontSize = 10.sp
+                        ),
+                        color = Color(0xFFD5C48D)
+                    )
+                    Text(
+                        text = "Full speaking interview",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = Color(0xFFFAF7ED)
+                    )
+                    Text(
+                        text = "Part 1 · Part 2 · Part 3",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFE7E2D4)
+                    )
+                    Text(
+                        text = "Examiner follow-ups adapt to your answers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB5C8C6)
+                    )
                 }
             }
         }
@@ -888,116 +786,141 @@ private fun ExaminerLobbyView(
             item { micPermissionCard() }
         }
 
+        // 4. EXAM STRUCTURE REFERENCE Card (Mockup 15)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("EXAM TOPIC PACK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ExaminerTopicBank.forEach { pack ->
-                    val selected = state.selectedTopic.id == pack.id
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onSelectTopic(pack) }
-                            .testTag("examiner_topic_${pack.id}"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            if (selected) 1.5.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(pack.theme, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "Cue card: ${pack.part2CueTitle}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (selected) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("EXAMINER ACCENT & TIMING", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExaminerAccent.entries.forEach { acc ->
-                        FilterChip(
-                            selected = accent == acc,
-                            onClick = { onSelectAccent(acc) },
-                            label = { Text(acc.label) }
-                        )
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExamPacing.entries.forEach { pace ->
-                        FilterChip(
-                            selected = state.pacing == pace,
-                            onClick = { onSelectPacing(pace) },
-                            label = { Text(pace.label) },
-                            modifier = Modifier.testTag("examiner_pacing_${pace.name.lowercase()}")
-                        )
-                    }
-                }
                 Text(
-                    text = state.pacing.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "EXAM STRUCTURE REFERENCE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        letterSpacing = 1.0.sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                AtelierCard {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ExamStructureRow("Part 1", "Introduction & interview")
+                        ExamStructureRow("Part 2", "Individual long turn")
+                        ExamStructureRow("Part 3", "Two-way discussion")
+                    }
+                }
+            }
+        }
+
+        // 5. ACCENT AND TIMING Card (Mockup 15)
+        item {
+            AtelierCard {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Strict Official Exam Mode", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "ACCENT AND TIMING",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            letterSpacing = 0.9.sp,
+                            fontSize = 10.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LobbyOptionPill(
+                            label = "Auto",
+                            selected = autoAccentMode,
+                            onClick = onSelectAutoAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LobbyOptionPill(
+                            label = "British",
+                            selected = !autoAccentMode && accent == ExaminerAccent.BRITISH,
+                            onClick = { onSelectAccent(ExaminerAccent.BRITISH) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        LobbyOptionPill(
+                            label = "American",
+                            selected = !autoAccentMode && accent == ExaminerAccent.AMERICAN,
+                            onClick = { onSelectAccent(ExaminerAccent.AMERICAN) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ExamPacing.entries.forEach { pace ->
+                            val selected = state.pacing == pace
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else if (isDark) DarkSlateContainer else WarmSandContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onSelectPacing(pace) }
+                                    .testTag("examiner_pacing_${pace.name.lowercase()}")
+                            ) {
                                 Text(
-                                    text = "No retakes & scores withheld until Final Band Report",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = pace.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
-                            Switch(
-                                checked = strictExamMode,
-                                onCheckedChange = onToggleStrictMode,
-                                modifier = Modifier.testTag("examiner_strict_mode_switch")
-                            )
                         }
-                        if (!strictExamMode) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Auto-speak examiner follow-up",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Switch(
+                            checked = autoSpeakFollowUp,
+                            onCheckedChange = onToggleAutoSpeak,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // Topic pack selector
+                    Text(
+                        text = "TOPIC: ${state.selectedTopic.theme}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ExaminerTopicBank.forEach { pack ->
+                            val selected = state.selectedTopic.id == pack.id
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else if (isDark) DarkSlateContainer else WarmSandContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onSelectTopic(pack) }
+                                    .testTag("examiner_topic_${pack.id}")
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Show Live Audio Telemetry", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "Display real-time 4-band estimates & acoustic notes after each turn",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = showLiveTelemetry,
-                                    onCheckedChange = onToggleTelemetry,
-                                    modifier = Modifier.testTag("examiner_telemetry_switch")
+                                Text(
+                                    text = pack.theme,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -1006,48 +929,158 @@ private fun ExaminerLobbyView(
             }
         }
 
+        // 6. READY WHEN YOU ARE 00:00 Card (Mockup 15)
+        item {
+            AtelierCard {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "READY WHEN YOU ARE",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            letterSpacing = 0.9.sp,
+                            fontSize = 10.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "00:00",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = FrauncesFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 36.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "No preparation needed yet",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. Full-width Start timed mock Emerald CTA (Mockup 15)
         item {
             Button(
                 onClick = onStartMock,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag("examiner_begin_mock_button")
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Enter Timed Exam Room", style = MaterialTheme.typography.titleSmall)
+                Text("Start timed mock", style = MaterialTheme.typography.titleSmall)
             }
         }
 
-        item { Spacer(modifier = Modifier.height(18.dp)) }
+        item { Spacer(modifier = Modifier.height(14.dp)) }
     }
 }
 
 @Composable
-private fun LiveBandPill(label: String, score: Double, modifier: Modifier = Modifier) {
-    val color = when {
-        score >= 7.0 -> MasteryEmerald
-        score >= 6.0 -> OxfordTeal
-        else -> CautionAmber
-    }
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = color.copy(alpha = 0.12f)
+private fun ExamStructureRow(part: String, description: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Text(
+            text = part,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = FrauncesFontFamily,
+                fontWeight = FontWeight.Medium
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.32f)
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.68f)
+        )
+    }
+}
+
+@Composable
+private fun LobbyOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalFluentPathDarkTheme.current
+    Surface(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else if (isDark) DarkSlateContainer else WarmSandContainer
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                text = String.format("%.1f", score),
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFamily),
-                color = color,
-                fontWeight = FontWeight.Bold
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFamily
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
+
+@Composable
+private fun ExaminerStageStepper(stage: ExaminerStage, completedTurns: Int) {
+    val activeIdx = when (stage) {
+        ExaminerStage.PART_1_Q1, ExaminerStage.PART_1_Q2 -> 0
+        ExaminerStage.PART_2_PREP, ExaminerStage.PART_2_SPEAKING -> 1
+        ExaminerStage.PART_3_Q1, ExaminerStage.PART_3_Q2 -> 2
+        else -> 0
+    }
+    AtelierCard(cornerRadius = 18.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("Part 1", "Part 2", "Part 3").forEachIndexed { idx, label ->
+                Surface(
+                    shape = CircleShape,
+                    color = if (idx == activeIdx) MaterialTheme.colorScheme.primary else WarmSandContainer
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        color = if (idx == activeIdx) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
+            Text(
+                text = "$completedTurns turns",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+

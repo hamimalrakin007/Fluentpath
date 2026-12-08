@@ -85,6 +85,14 @@ object AdaptiveEngine {
      * Section 2.3 Optimal Difficulty Adjustment heuristic (targets ~75-85% success zone).
      */
     fun evaluatePerformance(successRate: Float, topWeaknessCategory: String?): AdaptiveRecommendation {
+        if (successRate <= 0f) {
+            return AdaptiveRecommendation(
+                zoneLabel = "Fresh Baseline (0%)",
+                actionTitle = "Complete your first practice drill",
+                actionRationale = "Finish one short Listening, Writing, or Speaking task to calibrate your real-time analytics and adaptive plan.",
+                targetRoute = "listening_lab"
+            )
+        }
         val pct = (successRate * 100).toInt()
         val weaknessLabel = topWeaknessCategory ?: "core grammar accuracy"
         return when {

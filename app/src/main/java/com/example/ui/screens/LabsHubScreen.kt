@@ -7,9 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +26,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,56 +46,75 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.LearnerProfileEntity
-import com.example.data.model.IeltsTrack
-import com.example.data.model.TeachingMode
-import com.example.ui.components.editorialBackdrop
+import com.example.ui.components.AtelierCard
+import com.example.ui.components.AtelierDarkHeroCard
+import com.example.ui.components.AtelierSubpageHeader
+import com.example.ui.components.AtelierTagPill
+import com.example.ui.components.EditorialSectionHeader
+import com.example.ui.components.PopIconBadge
+import com.example.ui.components.liquidGlassHeroSheen
+import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.MasteryEmerald
+import com.example.ui.theme.LocalFluentPathDarkTheme
 import com.example.ui.theme.OxfordTeal
-import com.example.ui.theme.OxfordTealBright
 import com.example.ui.theme.OxfordTealDeep
+import com.example.ui.theme.OxfordTealLight
+import com.example.ui.theme.OxfordTealSoft
+import com.example.ui.theme.RoyalPlumSoft
 import com.example.ui.theme.SlateIndigo
 import com.example.ui.theme.TerracottaAccent
-import com.example.ui.theme.WarmGold
+import com.example.ui.theme.TerracottaLight
+import com.example.ui.theme.WarmGoldSoft
 
 @Composable
 fun LabsHubScreen(
     profile: LearnerProfileEntity,
-    onNavigateRoute: (String) -> Unit
+    onNavigateRoute: (String) -> Unit,
+    onBack: () -> Unit = { onNavigateRoute("home") }
 ) {
-    val track = IeltsTrack.fromName(profile.ieltsTrack)
-    val mode = TeachingMode.fromName(profile.teachingMode)
+    val isDark = LocalFluentPathDarkTheme.current
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .editorialBackdrop(),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Editorial Magazine Cover Hero Banner
+            item {
+                AtelierSubpageHeader(
+                    title = "Practice labs",
+                    subtitle = "Choose a skill to practise",
+                    onBack = onBack
+                )
+            }
+
+            // Hero Artwork Card ("IELTS ATELIER — Train every skill.")
             item {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp),
-                    shape = RoundedCornerShape(26.dp),
+                        .height(172.dp)
+                        .liquidGlassHeroSheen(cornerRadius = 24.dp, accentColor = com.example.ui.theme.WarmGold),
+                    shape = RoundedCornerShape(24.dp),
+                    color = OxfordTealDeep,
                     shadowElevation = 6.dp
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Image(
                             painter = painterResource(id = R.drawable.img_labs_banner),
-                            contentDescription = "IELTS academic study labs illustration",
+                            contentDescription = stringResource(R.string.cd_hero_banner),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -99,381 +122,513 @@ fun LabsHubScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.Transparent,
-                                            OxfordTealDeep.copy(alpha = 0.88f)
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            OxfordTealDeep.copy(alpha = 0.88f),
+                                            OxfordTealDeep.copy(alpha = 0.48f),
+                                            Color.Transparent
                                         )
                                     )
                                 )
                         )
                         Column(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(18.dp)
+                                .fillMaxSize()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = WarmGold.copy(alpha = 0.24f),
-                                border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.55f))
-                            ) {
-                                Text(
-                                    text = "${track.displayName.uppercase()} · ${mode.shortLabel.uppercase()} MODE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFE7B8),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "IELTS Skill Labs",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
+                            AtelierTagPill(
+                                text = "IELTS ATELIER",
+                                isGold = true,
+                                onDarkSurface = true
                             )
-                            Text(
-                                text = "Focused deliberate practice across all four official exam modules",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { onNavigateRoute("examiner_simulator") }
-                        .testTag("hub_examiner_simulator"),
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 5.dp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(OxfordTealDeep, OxfordTeal, OxfordTealBright)
-                                )
-                            )
-                            .padding(18.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = WarmGold.copy(alpha = 0.24f),
-                                border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.55f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Gavel,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFFE5B0),
-                                    modifier = Modifier.padding(11.dp).size(24.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = "TIMED MOCK TEST · LIVE GEMINI AUDIO",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFE5B0)
+                                    text = "Train every skill.",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = Color(0xFFFAF7ED)
                                 )
                                 Text(
-                                    text = "Examiner Simulator",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Full timed Parts 1–3 interview with 1-min Cue Card prep, direct audio evaluation & band report.",
+                                    text = "A focused space for your next breakthrough.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.86f)
+                                    color = Color(0xFFE3ECE9)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = Color.White
-                            )
                         }
                     }
                 }
             }
 
+            // Group 1: Upper 4 — Core IELTS Skills
             item {
-                LabModuleCard(
-                    icon = Icons.Rounded.Mic,
-                    accentColor = TerracottaAccent,
-                    tag = "FLAGSHIP · 11–14 MIN · PARTS 1–3",
-                    title = "AI Speaking Lab",
-                    description = "Self-sufficient voice simulator with British/US/AU examiner speech, on-device acoustic hesitation analysis, 4-criterion band estimate, and follow-up drills.",
-                    estBand = profile.estSpeakingBand,
-                    testTag = "hub_speaking_lab",
-                    onClick = { onNavigateRoute("speaking_lab") }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EditorialSectionHeader(
+                        title = "CORE IELTS SKILLS",
+                        actionLabel = "Examiner Mock",
+                        onActionClick = { onNavigateRoute("examiner_simulator") }
+                    )
+
+                    AtelierCard(
+                        cornerRadius = 26.dp,
+                        modifier = Modifier.testTag("hub_group_core_skills")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "4 Exam Modules",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = OxfordTeal.copy(alpha = if (isDark) 0.25f else 0.12f)
+                                ) {
+                                    Text(
+                                        text = "SPEAK · LISTEN · READ · WRITE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (isDark) OxfordTealLight else OxfordTeal,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.Mic,
+                                    title = "Speaking Lab",
+                                    subtitle = "Pronunciation & fluency",
+                                    cta = "OPEN LAB →",
+                                    accentColor = com.example.ui.theme.WarmGold,
+                                    secondaryColor = TerracottaAccent,
+                                    testTag = "hub_speaking_lab",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("speaking_lab") }
+
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.MusicNote,
+                                    title = "Listening Lab",
+                                    subtitle = "Audio comprehension",
+                                    cta = "OPEN LAB →",
+                                    accentColor = OxfordTeal,
+                                    secondaryColor = com.example.ui.theme.MasteryEmerald,
+                                    testTag = "hub_listening_lab",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("listening_lab") }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.MenuBook,
+                                    title = "Reading Lab",
+                                    subtitle = "Passage & evidence",
+                                    cta = "OPEN LAB →",
+                                    accentColor = TerracottaAccent,
+                                    secondaryColor = com.example.ui.theme.WarmGold,
+                                    testTag = "hub_reading_lab",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("reading_lab") }
+
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.EditNote,
+                                    title = "Writing Studio",
+                                    subtitle = "Drafts & feedback",
+                                    cta = "OPEN LAB →",
+                                    accentColor = SlateIndigo,
+                                    secondaryColor = OxfordTeal,
+                                    testTag = "hub_writing_studio",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("writing_studio") }
+                            }
+                        }
+                    }
+                }
             }
 
+            // Group 2: Lower 4 — Foundations & AI Tools
             item {
-                LabModuleCard(
-                    icon = Icons.Rounded.EditNote,
-                    accentColor = SlateIndigo,
-                    tag = "60 MIN · TASK 1 (150W) & TASK 2 (250W)",
-                    title = "AI Writing Studio",
-                    description = "Plan, write, review inline grammar & idea highlights, complete an independent rewrite, compare versions, and unlock model essays.",
-                    estBand = profile.estWritingBand,
-                    testTag = "hub_writing_studio",
-                    onClick = { onNavigateRoute("writing_studio") }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EditorialSectionHeader(
+                        title = "FOUNDATIONS & AI TOOLS",
+                        subtitle = "Grammar, memory, dictionary & local tutor"
+                    )
+
+                    AtelierCard(
+                        cornerRadius = 26.dp,
+                        modifier = Modifier.testTag("hub_group_foundations_tools")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "4 Support Labs & Tools",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = SlateIndigo.copy(alpha = if (isDark) 0.28f else 0.12f)
+                                ) {
+                                    Text(
+                                        text = "DRILLS · VOCAB · AI",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (isDark) Color(0xFFB8C4FF) else SlateIndigo,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.Spellcheck,
+                                    title = "Grammar Lab",
+                                    subtitle = "Adaptive practice",
+                                    cta = "OPEN LAB →",
+                                    accentColor = com.example.ui.theme.MasteryEmerald,
+                                    secondaryColor = OxfordTeal,
+                                    testTag = "hub_grammar_engine",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("grammar_engine") }
+
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Vocabulary",
+                                    subtitle = "Spaced repetition",
+                                    cta = "OPEN LAB →",
+                                    accentColor = com.example.ui.theme.WarmGold,
+                                    secondaryColor = OxfordTeal,
+                                    testTag = "hub_memory",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("memory") }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.Search,
+                                    title = "Smart Dictionary",
+                                    subtitle = "Words & meanings",
+                                    cta = "OPEN TOOL →",
+                                    accentColor = OxfordTeal,
+                                    secondaryColor = SlateIndigo,
+                                    testTag = "hub_smart_dictionary",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("smart_dictionary") }
+
+                                AtelierLabGridCard(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "Personal AI Tutor",
+                                    subtitle = "On-device guidance",
+                                    cta = "OPEN TOOL →",
+                                    accentColor = SlateIndigo,
+                                    secondaryColor = TerracottaAccent,
+                                    testTag = "hub_personal_tutor",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) { onNavigateRoute("personal_tutor") }
+                            }
+                        }
+                    }
+                }
             }
 
+            // Timed Examiner Mock quick card
             item {
-                LabModuleCard(
-                    icon = Icons.Rounded.MenuBook,
-                    accentColor = MasteryEmerald,
-                    tag = "60 MIN · 40 QUESTIONS · STRATEGIES",
-                    title = "AI Reading Lab",
-                    description = "Train Skimming, Scanning, Paraphrasing, Inference, and True/False/Not Given with exact passage evidence and mistake attribution.",
-                    estBand = profile.estReadingBand,
-                    testTag = "hub_reading_lab",
-                    onClick = { onNavigateRoute("reading_lab") }
-                )
-            }
-
-            item {
-                LabModuleCard(
-                    icon = Icons.Rounded.Headphones,
-                    accentColor = WarmGold,
-                    tag = "30 MIN · 4 PARTS · ACCENTS & SPEED",
-                    title = "AI Listening Lab",
-                    description = "Real spoken audio drills covering Distractors, Number & Spelling, Dictation, and Lectures. Supports Teaching Mode & IELTS 1-Play Exam Mode.",
-                    estBand = profile.estListeningBand,
-                    testTag = "hub_listening_lab",
-                    onClick = { onNavigateRoute("listening_lab") }
-                )
-            }
-
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable { onNavigateRoute("smart_dictionary") }
-                        .testTag("hub_smart_dictionary"),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.45f)),
-                    shadowElevation = 2.dp
+                AtelierCard(
+                    onClick = { onNavigateRoute("examiner_simulator") },
+                    modifier = Modifier.testTag("hub_examiner_simulator")
                 ) {
                     Row(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = WarmGold.copy(alpha = 0.16f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = WarmGold,
-                                modifier = Modifier.padding(10.dp).size(22.dp)
-                            )
-                        }
+                        com.example.ui.components.PopIconBadge(
+                            icon = Icons.Rounded.Gavel,
+                            accentColor = com.example.ui.theme.WarmGold,
+                            secondaryColor = TerracottaAccent,
+                            size = 44.dp,
+                            iconSize = 21.dp
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "WIKTIONARY · IPA AUDIO · বাংলা · OFFLINE CACHE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = WarmGold
+                                text = "IELTS Examiner Mock",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = FrauncesFontFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text("FluentPath Smart Dictionary", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = "Search multi-sense English definitions, UK/US pronunciation, synonyms, Bengali notes, sentence drills & save to SRS.",
+                                text = "Timed Parts 1–3 interview · Est. Band ${String.format("%.1f", profile.estimatedOverallBand)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = "START →",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
             }
 
-            // Personal AI Tutor Gradient Spotlight
+            // Optional 15-Minute English Placement Test (EPA)
             item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable { onNavigateRoute("personal_tutor") }
-                        .testTag("hub_personal_tutor"),
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 4.dp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(OxfordTealDeep, OxfordTeal, OxfordTealBright)
-                                )
-                            )
-                            .padding(18.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = WarmGold.copy(alpha = 0.24f),
-                                border = BorderStroke(1.dp, WarmGold.copy(alpha = 0.55f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFFE5B0),
-                                    modifier = Modifier.padding(10.dp).size(24.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "LIVE GEMINI STREAMING",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFE5B0)
-                                )
-                                Text(
-                                    text = "Personal AI Tutor",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Ask about IELTS rubrics, custom study plans, or overcoming test anxiety.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f)
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = Color.White
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                AtelierCard(
+                    onClick = { onNavigateRoute("epa_placement") },
+                    modifier = Modifier.testTag("hub_epa_placement")
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary
+                        com.example.ui.components.PopIconBadge(
+                            icon = Icons.Rounded.Quiz,
+                            accentColor = OxfordTeal,
+                            secondaryColor = com.example.ui.theme.MasteryEmerald,
+                            size = 44.dp,
+                            iconSize = 21.dp
                         )
-                        Column {
-                            Text("Exam Structure Reference", style = MaterialTheme.typography.titleSmall)
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Listening & Speaking are shared across tracks. Reading & Writing adapt to ${track.displayName}. Task 2 carries twice the weight of Task 1.",
+                                text = "English Placement Test (EPA)",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = FrauncesFontFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Optional · 15 min · 4 skills + Grammar (CEFR A1–C1)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Text(
+                            text = "TAKE →",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(18.dp)) }
+            // Bottom Dark Banner -> Real-World Simulator
+            item {
+                AtelierDarkHeroCard(
+                    onClick = { onNavigateRoute("roleplay") },
+                    modifier = Modifier.testTag("hub_roleplay")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "REAL-WORLD ENGLISH SIMULATOR",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                letterSpacing = 1.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = Color(0xFFB5C8C4)
+                        )
+                        Text(
+                            text = "Practise everyday conversations →",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = FrauncesFontFamily,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = Color(0xFFFAF7ED)
+                        )
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
 }
 
 @Composable
-private fun LabModuleCard(
+private fun AtelierLabGridCard(
     icon: ImageVector,
-    accentColor: Color,
-    tag: String,
     title: String,
-    description: String,
-    estBand: Double,
+    subtitle: String,
+    cta: String,
+    accentColor: Color,
+    secondaryColor: Color,
     testTag: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val isDark = LocalFluentPathDarkTheme.current
+    val innerBg = if (isDark) {
+        Color(0xFF102429).copy(alpha = 0.72f)
+    } else {
+        Color.White.copy(alpha = 0.54f)
+    }
+    val innerBorder = if (isDark) {
+        Color.White.copy(alpha = 0.13f)
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
+
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
-        shadowElevation = 2.dp
+        shape = RoundedCornerShape(18.dp),
+        color = innerBg,
+        border = BorderStroke(0.95.dp, innerBorder)
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(13.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = accentColor.copy(alpha = 0.14f)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.padding(10.dp).size(22.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor
-                        )
-                        Text(title, style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = accentColor.copy(alpha = 0.12f)
-                ) {
-                    Text(
-                        text = String.format("Est %.1f", estBand),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                        color = accentColor,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
+                PopIconBadge(
+                    icon = icon,
+                    accentColor = accentColor,
+                    secondaryColor = secondaryColor,
+                    size = 42.dp,
+                    iconSize = 21.dp,
+                    cornerRadius = 14.dp
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    modifier = Modifier.size(16.dp)
+                )
             }
+
             Spacer(modifier = Modifier.height(10.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = FrauncesFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = cta,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.55.sp
+                ),
+                color = MaterialTheme.colorScheme.primary
             )
         }
     }

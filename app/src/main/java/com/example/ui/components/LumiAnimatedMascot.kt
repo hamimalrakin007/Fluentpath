@@ -183,7 +183,7 @@ fun LumiAnimatedMascot(
     // Continuous lively motion driven by current emotional mood
     val infinite = rememberInfiniteTransition(label = "lumi_lively_motion")
 
-    val bobPhase by infinite.animateFloat(
+    val bobPhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -193,7 +193,7 @@ fun LumiAnimatedMascot(
         label = "lumi_bob"
     )
 
-    val tiltAngle by infinite.animateFloat(
+    val tiltAngleState = infinite.animateFloat(
         initialValue = -mood.tiltDegrees,
         targetValue = mood.tiltDegrees,
         animationSpec = infiniteRepeatable(
@@ -203,7 +203,7 @@ fun LumiAnimatedMascot(
         label = "lumi_tilt"
     )
 
-    val particleOrbit by infinite.animateFloat(
+    val particleOrbitState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -213,7 +213,7 @@ fun LumiAnimatedMascot(
         label = "lumi_particles"
     )
 
-    val auraPulse by infinite.animateFloat(
+    val auraPulseState = infinite.animateFloat(
         initialValue = 0.78f,
         targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
@@ -231,15 +231,11 @@ fun LumiAnimatedMascot(
 
     LaunchedEffect(reactionTrigger, mood) {
         if (reactionTrigger > 0) {
-            // Anticipation squash
             tapScale.animateTo(0.88f, tween(70))
-            // Burst ring starts
             burstProgress.snapTo(0f)
-            // Joyful upward pop & stretch
             tapJump.snapTo(-18f)
             tapSpin.snapTo(if (reactionTrigger % 2 == 0) -11f else 11f)
             tapScale.animateTo(1.13f, tween(110))
-            // Spring back naturally
             tapJump.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
             tapSpin.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
             tapScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
@@ -252,12 +248,6 @@ fun LumiAnimatedMascot(
             burstProgress.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
         }
     }
-
-    val bobOffsetY = -bobPhase * mood.bobAmplitudeDp
-    // Subtle squash & stretch synced with breathing/bobbing
-    val breatheScaleX = (1f + (0.5f - bobPhase) * 0.045f) * tapScale.value
-    val breatheScaleY = (1f + (bobPhase - 0.5f) * 0.055f) * tapScale.value
-    val shadowScale = (1f - (bobPhase * 0.22f) + (tapJump.value / 70f)).coerceIn(0.45f, 1.05f)
 
     val tapModifier = if (onTap != null) {
         Modifier.clickable(
@@ -277,6 +267,10 @@ fun LumiAnimatedMascot(
     ) {
         // 1. Dynamic Mood Aura, Ground Shadow, Orbiting Particles & Tap Shockwave
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val bobPhase = bobPhaseState.value
+            val particleOrbit = particleOrbitState.value
+            val auraPulse = auraPulseState.value
+            val shadowScale = (1f - (bobPhase * 0.22f) + (tapJump.value / 70f)).coerceIn(0.45f, 1.05f)
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val baseRadius = this.size.minDimension * 0.44f
@@ -309,7 +303,6 @@ fun LumiAnimatedMascot(
             val radBase = particleOrbit * (PI / 180.0)
             when (mood) {
                 LumiMood.CELEBRATING -> {
-                    // Bursting twinkling stars & festive confetti orbs
                     for (i in 0 until 6) {
                         val angle = radBase + i * (PI / 3.0)
                         val orbitR = baseRadius * (0.94f + 0.12f * sin(radBase * 2 + i).toFloat())
@@ -320,7 +313,6 @@ fun LumiAnimatedMascot(
                     }
                 }
                 LumiMood.FOCUSED -> {
-                    // Clean orbiting focus arc rings
                     val arcInset = this.size.minDimension * 0.08f
                     val arcSize = Size(this.size.width - arcInset * 2, this.size.height - arcInset * 2)
                     drawArc(
@@ -343,7 +335,6 @@ fun LumiAnimatedMascot(
                     )
                 }
                 LumiMood.NUDGING -> {
-                    // Pulsing alert ripple rings
                     val rippleR = baseRadius * (0.85f + 0.32f * bobPhase)
                     drawCircle(
                         color = primaryGlow.copy(alpha = (1f - bobPhase) * 0.55f),
@@ -353,7 +344,6 @@ fun LumiAnimatedMascot(
                     )
                 }
                 LumiMood.PROUD -> {
-                    // Warm floating glow orbs & golden shimmer dots
                     for (i in 0 until 4) {
                         val angle = radBase * 0.7 + i * (PI / 2.0)
                         val px = cx + (cos(angle) * baseRadius * 0.92f).toFloat()
@@ -366,7 +356,6 @@ fun LumiAnimatedMascot(
                     }
                 }
                 LumiMood.CURIOUS -> {
-                    // Playful bouncing spark dots around ears
                     for (i in 0 until 3) {
                         val angle = -PI * 0.8 + i * 0.65 + sin(radBase).toDouble() * 0.25
                         val px = cx + (cos(angle) * baseRadius * 1.02f).toFloat()
@@ -379,7 +368,6 @@ fun LumiAnimatedMascot(
                     }
                 }
                 LumiMood.HAPPY -> {
-                    // Twinkling cyan sparkles
                     for (i in 0 until 4) {
                         val angle = radBase * 0.85 + i * (PI / 2.0)
                         val px = cx + (cos(angle) * baseRadius * 0.96f).toFloat()
@@ -406,7 +394,7 @@ fun LumiAnimatedMascot(
             }
         }
 
-        // 2. Transparent Full-Body Neon Robo-Fox Character with Squash, Stretch, Hop & Wave Sway!
+        // 2. Transparent Full-Body Character with GPU graphicsLayer Squash, Stretch, Hop & Wave Sway
         Image(
             painter = painterResource(id = R.drawable.img_mascot_guide),
             contentDescription = stringResource(R.string.cd_mascot_guide),
@@ -415,8 +403,12 @@ fun LumiAnimatedMascot(
                 .fillMaxSize()
                 .padding(bottom = size * 0.07f, top = size * 0.03f)
                 .graphicsLayer {
+                    val bobPhase = bobPhaseState.value
+                    val bobOffsetY = -bobPhase * mood.bobAmplitudeDp
+                    val breatheScaleX = (1f + (0.5f - bobPhase) * 0.045f) * tapScale.value
+                    val breatheScaleY = (1f + (bobPhase - 0.5f) * 0.055f) * tapScale.value
                     translationY = (bobOffsetY + tapJump.value).dp.toPx()
-                    rotationZ = tiltAngle + tapSpin.value
+                    rotationZ = tiltAngleState.value + tapSpin.value
                     scaleX = breatheScaleX
                     scaleY = breatheScaleY
                 }
@@ -432,7 +424,10 @@ fun LumiAnimatedMascot(
                 shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = 2.dp, y = (bobOffsetY * 0.6f).dp)
+                    .graphicsLayer {
+                        translationX = 2.dp.toPx()
+                        translationY = (-bobPhaseState.value * mood.bobAmplitudeDp * 0.6f).dp.toPx()
+                    }
                     .size(badgeSize)
             ) {
                 Box(contentAlignment = Alignment.Center) {

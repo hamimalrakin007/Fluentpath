@@ -1,28 +1,29 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -32,11 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.local.DictionaryCacheEntity
 import com.example.data.local.VocabCardEntity
 import com.example.data.local.WeaknessRecordEntity
@@ -44,13 +46,16 @@ import com.example.data.model.SrsRating
 import com.example.ui.DailyWordUiState
 import com.example.ui.GrammarLabUiState
 import com.example.ui.SmartDictionaryUiState
-import com.example.ui.components.editorialBackdrop
+import com.example.ui.components.AtelierSubpageHeader
+import com.example.ui.theme.DarkSlateContainer
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalFluentPathDarkTheme
+import com.example.ui.theme.WarmSandContainer
 import com.example.util.TtsSpeaker
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryLabScreen(
-    initialTab: Int = 0, // 0 = Vocabulary Memory Lab, 1 = Adaptive Grammar Engine, 2 = Smart Dictionary
+    initialTab: Int = 0, // 0 = Vocabulary Memory Lab, 1 = Grammar Lab, 2 = Smart Dictionary
     vocabCards: List<VocabCardEntity>,
     weaknesses: List<WeaknessRecordEntity>,
     grammarState: GrammarLabUiState,
@@ -75,8 +80,8 @@ fun MemoryLabScreen(
     onDictionarySubmitPractice: () -> Unit = {},
     onDictionarySaveToVocab: () -> Unit = {},
     onNavigateRoute: (String) -> Unit = {},
-    showBackButton: Boolean = false,
-    onBack: () -> Unit = {}
+    showBackButton: Boolean = true,
+    onBack: () -> Unit = { onNavigateRoute("labs") }
 ) {
     val context = LocalContext.current
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
@@ -87,10 +92,24 @@ fun MemoryLabScreen(
         onDispose { ttsSpeaker.shutdown() }
     }
 
+    val headerTitle = when (selectedTab) {
+        0 -> "Vocabulary Memory Lab"
+        1 -> "Grammar Lab"
+        else -> "Smart Dictionary"
+    }
+    val headerSubtitle = when (selectedTab) {
+        0 -> "Build lasting recall"
+        1 -> "Adaptive practice"
+        else -> "Words that stay with you"
+    }
+
+    val now = System.currentTimeMillis()
+    val needsReviewCount = remember(vocabCards, now) {
+        vocabCards.count { it.nextReviewEpochMs <= now }
+    }
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .editorialBackdrop(),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -99,44 +118,53 @@ fun MemoryLabScreen(
                 .widthIn(max = 720.dp)
         ) {
             if (showBackButton) {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.lab_grammar_title)) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("grammar_back_button")) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back)
-                            )
-                        }
-                    }
+                AtelierSubpageHeader(
+                    title = headerTitle,
+                    subtitle = headerSubtitle,
+                    onBack = onBack,
+                    backTestTag = if (selectedTab == 1) "grammar_back_button" else "memory_back_button",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
             }
-            val now = System.currentTimeMillis()
-            val needsReviewCount = remember(vocabCards, now) {
-                vocabCards.count { it.nextReviewEpochMs <= now }
-            }
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface
+
+            // Compact Warm Ivory / Sand Segmented Switcher
+            val isDark = LocalFluentPathDarkTheme.current
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = CircleShape,
+                color = if (isDark) DarkSlateContainer else WarmSandContainer
             ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Vocab ($needsReviewCount)") },
-                    modifier = Modifier.testTag("memory_tab_vocab")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Grammar (${weaknesses.size})") },
-                    modifier = Modifier.testTag("memory_tab_grammar")
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text("Dictionary") },
-                    modifier = Modifier.testTag("memory_tab_dictionary")
-                )
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MemoryTabPill(
+                        label = "Vocab ($needsReviewCount)",
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("memory_tab_vocab")
+                    )
+                    MemoryTabPill(
+                        label = "Grammar (${weaknesses.size})",
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("memory_tab_grammar")
+                    )
+                    MemoryTabPill(
+                        label = "Dictionary",
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("memory_tab_dictionary")
+                    )
+                }
             }
 
             when (selectedTab) {
@@ -169,6 +197,7 @@ fun MemoryLabScreen(
                     cachedEntries = cachedDictionaryEntries,
                     vocabCards = vocabCards,
                     ttsSpeaker = ttsSpeaker,
+                    showHeaderBanner = false,
                     onQueryChange = onDictionaryQueryChange,
                     onLookupWord = onDictionaryLookupWord,
                     onLookupRandom = onDictionaryLookupRandom,
@@ -220,5 +249,37 @@ fun MemoryLabScreen(
                 TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun MemoryTabPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }

@@ -127,14 +127,43 @@ fun rememberMicrophonePermissionState(
     )
 }
 
+enum class AudioPlaybackStatus {
+    IDLE,
+    PLAYING,
+    PAUSED
+}
+
+data class AudioPlaybackSnapshot(
+    val status: AudioPlaybackStatus = AudioPlaybackStatus.IDLE,
+    val activeKey: String? = null,
+    val progress: Float = 0f
+) {
+    val isPlaying: Boolean get() = status == AudioPlaybackStatus.PLAYING
+    val isPaused: Boolean get() = status == AudioPlaybackStatus.PAUSED
+    fun isPlayingKey(key: String): Boolean = status == AudioPlaybackStatus.PLAYING && activeKey == key
+    fun isPausedKey(key: String): Boolean = status == AudioPlaybackStatus.PAUSED && activeKey == key
+}
+
 /**
  * Self-sufficient on-device Text-to-Speech wrapper powered by Android's native TextToSpeech engine.
- * Supports British (UK), American (US), and Australian (AU) accents with zero network dependency.
+ * Supports British (UK), American (US), and Australian (AU) accents plus true word-boundary
+ * pause & resume across long passages and short word pronunciations.
  */
 class TtsSpeaker(context: Context, private val onSpeakingChanged: (Boolean) -> Unit = {}) {
     private var tts: TextToSpeech? = null
     private var isReady = false
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _playbackState = kotlinx.coroutines.flow.MutableStateFlow(AudioPlaybackSnapshot())
+    val playbackState: kotlinx.coroutines.flow.StateFlow<AudioPlaybackSnapshot> = _playbackState
+
+    private var activeUtteranceId: String? = null
+    private var currentKey: String? = null
+    private var fullText: String = ""
+    private var segmentBaseOffset: Int = 0
+    private var lastSpokenCharIndex: Int = 0
+    private var currentAccent: ExaminerAccent = ExaminerAccent.BRITISH
+    private var currentSpeechRate: Float = 1.0f
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
@@ -143,16 +172,53 @@ class TtsSpeaker(context: Context, private val onSpeakingChanged: (Boolean) -> U
                 tts?.language = Locale.UK
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
-                        mainHandler.post { onSpeakingChanged(true) }
+                        if (utteranceId != activeUtteranceId) return
+                        mainHandler.post {
+                            val total = fullText.length.coerceAtLeast(1)
+                            val prog = (lastSpokenCharIndex.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            _playbackState.value = AudioPlaybackSnapshot(
+                                status = AudioPlaybackStatus.PLAYING,
+                                activeKey = currentKey,
+                                progress = prog
+                            )
+                            onSpeakingChanged(true)
+                        }
+                    }
+
+                    override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                        if (utteranceId != activeUtteranceId) return
+                        val absoluteIndex = (segmentBaseOffset + start).coerceIn(0, fullText.length)
+                        lastSpokenCharIndex = absoluteIndex
+                        val total = fullText.length.coerceAtLeast(1)
+                        val prog = ((segmentBaseOffset + end).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        mainHandler.post {
+                            if (_playbackState.value.status == AudioPlaybackStatus.PLAYING) {
+                                _playbackState.value = _playbackState.value.copy(progress = prog)
+                            }
+                        }
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        mainHandler.post { onSpeakingChanged(false) }
+                        if (utteranceId != activeUtteranceId) return
+                        mainHandler.post {
+                            activeUtteranceId = null
+                            currentKey = null
+                            lastSpokenCharIndex = 0
+                            segmentBaseOffset = 0
+                            _playbackState.value = AudioPlaybackSnapshot()
+                            onSpeakingChanged(false)
+                        }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        mainHandler.post { onSpeakingChanged(false) }
+                        if (utteranceId != activeUtteranceId) return
+                        mainHandler.post {
+                            activeUtteranceId = null
+                            currentKey = null
+                            _playbackState.value = AudioPlaybackSnapshot()
+                            onSpeakingChanged(false)
+                        }
                     }
                 })
             }
@@ -162,26 +228,104 @@ class TtsSpeaker(context: Context, private val onSpeakingChanged: (Boolean) -> U
     fun speak(
         text: String,
         accent: ExaminerAccent = ExaminerAccent.BRITISH,
-        speechRate: Float = 1.0f
+        speechRate: Float = 1.0f,
+        key: String = text
     ) {
         if (!isReady || text.isBlank()) return
-        val langResult = tts?.setLanguage(accent.locale)
+        currentKey = key
+        fullText = text.trim()
+        segmentBaseOffset = 0
+        lastSpokenCharIndex = 0
+        currentAccent = accent
+        currentSpeechRate = speechRate.coerceIn(0.65f, 1.35f)
+        startSegment(fullText, offset = 0)
+    }
+
+    fun pause() {
+        val snap = _playbackState.value
+        if (snap.status != AudioPlaybackStatus.PLAYING) return
+        activeUtteranceId = null
+        tts?.stop()
+        val total = fullText.length.coerceAtLeast(1)
+        val prog = (lastSpokenCharIndex.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        _playbackState.value = AudioPlaybackSnapshot(
+            status = AudioPlaybackStatus.PAUSED,
+            activeKey = currentKey,
+            progress = prog
+        )
+        onSpeakingChanged(false)
+    }
+
+    fun resume() {
+        val snap = _playbackState.value
+        if (snap.status != AudioPlaybackStatus.PAUSED || !isReady || fullText.isBlank()) return
+        val resumeOffset = lastSpokenCharIndex.coerceIn(0, (fullText.length - 1).coerceAtLeast(0))
+        val remaining = fullText.substring(resumeOffset).trimStart()
+        if (remaining.isBlank()) {
+            startSegment(fullText, offset = 0)
+        } else {
+            val adjustedOffset = fullText.length - remaining.length
+            startSegment(remaining, offset = adjustedOffset)
+        }
+    }
+
+    fun togglePlayPause(
+        key: String,
+        text: String,
+        accent: ExaminerAccent = ExaminerAccent.BRITISH,
+        speechRate: Float = 1.0f
+    ) {
+        val snap = _playbackState.value
+        when {
+            snap.isPlayingKey(key) -> pause()
+            snap.isPausedKey(key) -> {
+                currentAccent = accent
+                currentSpeechRate = speechRate.coerceIn(0.65f, 1.35f)
+                resume()
+            }
+            else -> speak(text = text, accent = accent, speechRate = speechRate, key = key)
+        }
+    }
+
+    private fun startSegment(segmentText: String, offset: Int) {
+        segmentBaseOffset = offset
+        lastSpokenCharIndex = offset
+        val langResult = tts?.setLanguage(currentAccent.locale)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             tts?.language = Locale.US
         }
-        tts?.setSpeechRate(speechRate.coerceIn(0.65f, 1.35f))
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        tts?.setSpeechRate(currentSpeechRate)
+        val utteranceId = UUID.randomUUID().toString()
+        activeUtteranceId = utteranceId
+        val total = fullText.length.coerceAtLeast(1)
+        _playbackState.value = AudioPlaybackSnapshot(
+            status = AudioPlaybackStatus.PLAYING,
+            activeKey = currentKey,
+            progress = (offset.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        )
+        onSpeakingChanged(true)
+        tts?.speak(segmentText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
     fun stop() {
+        activeUtteranceId = null
+        currentKey = null
+        lastSpokenCharIndex = 0
+        segmentBaseOffset = 0
         tts?.stop()
+        _playbackState.value = AudioPlaybackSnapshot()
         onSpeakingChanged(false)
     }
 
     fun shutdown() {
+        activeUtteranceId = null
+        currentKey = null
+        mainHandler.removeCallbacksAndMessages(null)
         tts?.stop()
         tts?.shutdown()
         tts = null
+        _playbackState.value = AudioPlaybackSnapshot()
+        onSpeakingChanged(false)
     }
 }
 

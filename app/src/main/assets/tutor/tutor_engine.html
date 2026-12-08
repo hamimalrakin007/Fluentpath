@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FluentPath On-Device AI Engine</title>
+</head>
+<body>
+<script type="module">
+  // Bridge to Kotlin via @JavascriptInterface("AndroidTutorBridge")
+  const bridge = window.AndroidTutorBridge || {
+    onCapabilities: () => {},
+    onLoadProgress: () => {},
+    onModelReady: () => {},
+    onEngineError: () => {},
+    onStreamDelta: () => {},
+    onStreamComplete: () => {},
+    onStreamError: () => {},
+    onCacheCleared: () => {},
+  };
+
+  // Tier keys shared with Kotlin LocalTutorModelTier
+  const MODEL_TIERS = {
+    LLAMA_1B: {
+      tier: "LLAMA_1B",
+      label: "Llama 3.2 1B (Balanced IELTS)",
+      f16Id: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+      f32Id: "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+      wasmId: "onnx-community/Llama-3.2-1B-Instruct-ONNX",
+    },
+    QWEN_0_6B: {
+      tier: "QWEN_0_6B",
+      label: "Qwen3 0.6B (Ultra-Light)",
+      f16Id: "Qwen3-0.6B-q4f16_1-MLC",
+      f32Id: "Qwen3-0.6B-q4f32_1-MLC",
+      wasmId: "onnx-community/Qwen2.5-0.5B-Instruct",
+    },
+    SMOLLM_360M: {
+      tier: "SMOLLM_360M",
+      label: "SmolLM2 360M (Ultra-Light Fast)",
+      f16Id: "SmolLM2-360M-Instruct-q4f16_1-MLC",
+      f32Id: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+      wasmId: "HuggingFaceTB/SmolLM2-360M-Instruct",
+    },
+  };
+
+  let webllmMod = null;
+  let webgpuSupported = false;
+  let hasShaderF16 = false;
+  let wasmSupported = typeof WebAssembly === "object";
+  let activeBackend = "CHECKING"; // "WEBGPU" | "WASM_CPU" | "UNSUPPORTED"
+  let activeEngine = null;
+  let activeWorker = null;
+  let activeModelId = null;
+  let currentTierKey = "LLAMA_1B";
+  let activeRequestId = null;
+  let stopRequested = false;
+
+  function emitCapabilities(extra = {}) {
+    bridge.onCapabilities(
+      JSON.stringify({
+        webgpuSupported,
+        hasShaderF16,
+        wasmSupported,
+        backend: activeBackend,
+        tier: currentTierKey,
+        resolvedModelId: resolveModelIdForTier(currentTierKey),
+        isCached: Boolean(extra.isCached),
+        notice: extra.notice || "",
+      })
+    );
+  }
+
+  async function ensureWebLlmLoaded() {
+    if (!webllmMod) {
+      webllmMod = await import("https://esm.run/@mlc-ai/web-llm");
+      // Keep Cache API persistence enabled (explicitly do NOT switch to IndexedDB)
+      if (webllmMod?.prebuiltAppConfig) {
+        webllmMod.prebuiltAppConfig.useIndexedDBCache = false;
+      }
+    }
+    return webllmMod;
+  }
+
+  function findPrebuiltModelId(preferredId, fallbackPrefix) {
+    const list = webllmMod?.prebuiltAppConfig?.model_list || [];
+    if (!Array.isArray(list) || list.length === 0) return preferredId;
+
+    const exact = list.find((m) => m.model_id === preferredId);
+    if (exact) return exact.model_id;
+
+    const suffix = hasShaderF16 ? "q4f16_1" : "q4f32_1";
+    const byPrefixAndQuant = list.find(
+      (m) => m.model_id.startsWith(fallbackPrefix) && m.model_id.includes(suffix)
+    );
+    if (byPrefixAndQuant) return byPrefixAndQuant.model_id;
+
+    const byPrefixAny = list.find((m) => m.model_id.startsWith(fallbackPrefix));
+    if (byPrefixAny) return byPrefixAny.model_id;
+
+    // Last resort: pick Llama-3.2-1B or SmolLM2 from prebuiltAppConfig.model_list
+    const safeDefault = list.find((m) =>
+      m.model_id.startsWith("Llama-3.2-1B-Instruct") && m.model_id.includes(suffix)
+    ) || list.find((m) =>
+      m.model_id.startsWith("SmolLM2-360M-Instruct") && m.model_id.includes(suffix)
+    );
+    return safeDefault ? safeDefault.model_id : preferredId;
+  }
+
+  function resolveModelIdForTier(tierKey) {
+    const spec = MODEL_TIERS[tierKey] || MODEL_TIERS.LLAMA_1B;
+    if (activeBackend === "WEBGPU") {
+      const preferred = hasShaderF16 ? spec.f16Id : spec.f32Id;
+      const prefix = spec.f16Id.replace(/-q4f16_1-MLC$/, "");
+      return findPrebuiltModelId(preferred, prefix);
+    }
+    return spec.wasmId;
+  }
+
+  async function checkModelCached(tierKey) {
+    const modelId = resolveModelIdForTier(tierKey);
+    try {
+      if (activeBackend === "WEBGPU" && webllmMod?.hasModelInCache) {
+        return await webllmMod.hasModelInCache(modelId, webllmMod.prebuiltAppConfig);
+      }
+      if (typeof caches !== "undefined") {
+        const names = await caches.keys();
+        for (const cacheName of names) {
+          const cache = await caches.open(cacheName);
+          const reqs = await cache.keys();
+          if (reqs.some((r) => r.url.includes(modelId) || r.url.includes(encodeURIComponent(modelId)))) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore cache probe failures
+    }
+    return false;
+  }
+
+  async function terminateWorkers() {
+    if (activeEngine && typeof activeEngine.unload === "function") {
+      try {
+        await activeEngine.unload();
+      } catch (_) {}
+    }
+    activeEngine = null;
+    if (activeWorker) {
+      try {
+        activeWorker.terminate();
+      } catch (_) {}
+      activeWorker = null;
+    }
+    activeModelId = null;
+  }
+
+  window.TutorEngineApi = {
+    async detectCapabilities(preferredTier, skipWebGpu = false) {
+      if (preferredTier && MODEL_TIERS[preferredTier]) {
+        currentTierKey = preferredTier;
+      }
+
+      webgpuSupported = false;
+      hasShaderF16 = false;
+      wasmSupported = typeof WebAssembly === "object";
+
+      if (!skipWebGpu) {
+        try {
+          if (navigator.gpu && typeof navigator.gpu.requestAdapter === "function") {
+            const adapter = await navigator.gpu.requestAdapter();
+            if (adapter) {
+              webgpuSupported = true;
+              hasShaderF16 = Boolean(adapter.features && adapter.features.has("shader-f16"));
+            }
+          }
+        } catch (_) {
+          webgpuSupported = false;
+          hasShaderF16 = false;
+        }
+      }
+
+      if (webgpuSupported) {
+        activeBackend = "WEBGPU";
+        try {
+          await ensureWebLlmLoaded();
+        } catch (err) {
+          // If WebLLM ESM couldn't be imported offline without cache, surface clean notice
+          if (wasmSupported) {
+            activeBackend = "WASM_CPU";
+          } else {
+            activeBackend = "UNSUPPORTED";
+            emitCapabilities({
+              isCached: false,
+              notice: "Could not load WebLLM runtime. Connect once to cache local weights or verify WebView support.",
+            });
+            return;
+          }
+        }
+      } else if (wasmSupported) {
+        activeBackend = "WASM_CPU";
+        // On CPU/WASM fallback, default to ultra-light SmolLM2-360M if user hasn't picked a lighter tier
+        if (!preferredTier && currentTierKey === "LLAMA_1B") {
+          currentTierKey = "SMOLLM_360M";
+        }
+      } else {
+        activeBackend = "UNSUPPORTED";
+        emitCapabilities({
+          isCached: false,
+          notice: "This device's WebView supports neither WebGPU nor WebAssembly for local LLM inference.",
+        });
+        return;
+      }
+
+      const isCached = await checkModelCached(currentTierKey);
+      emitCapabilities({
+        isCached,
+        notice: !webgpuSupported && wasmSupported
+          ? "WebGPU unavailable on this device — using @huggingface/transformers WASM/CPU fallback."
+          : (!hasShaderF16 && webgpuSupported
+            ? "GPU lacks shader-f16 — automatically using q4f32_1 precision build."
+            : ""),
+      });
+
+      // If weights are already cached offline, auto-warm the worker immediately
+      if (isCached) {
+        await this.loadModel(currentTierKey);
+      }
+    },
+
+    async loadModel(tierKey) {
+      if (tierKey && MODEL_TIERS[tierKey]) {
+        currentTierKey = tierKey;
+      }
+
+      if (activeBackend === "CHECKING") {
+        await this.detectCapabilities(currentTierKey);
+      }
+
+      if (activeBackend === "UNSUPPORTED") {
+        bridge.onEngineError(
+          JSON.stringify({
+            message: "On-device inference is unsupported on this hardware/WebView (no WebGPU or WebAssembly).",
+            recoverable: false,
+          })
+        );
+        return;
+      }
+
+      const targetModelId = resolveModelIdForTier(currentTierKey);
+      if (activeModelId === targetModelId && (activeEngine || activeWorker)) {
+        const cached = await checkModelCached(currentTierKey);
+        bridge.onModelReady(
+          JSON.stringify({
+            modelId: targetModelId,
+            backend: activeBackend,
+            tier: currentTierKey,
+            hasShaderF16,
+            cached,
+          })
+        );
+        return;
+      }
+
+      await terminateWorkers();
+
+      try {
+        if (activeBackend === "WEBGPU") {
+          const webllm = await ensureWebLlmLoaded();
+          bridge.onLoadProgress(
+            JSON.stringify({
+              progress: 0.02,
+              text: `Starting WebGPU worker for ${targetModelId}...`,
+            })
+          );
+
+          const workerUrl = new URL("./webllm_worker.js", window.location.href).href;
+          activeWorker = new Worker(workerUrl, { type: "module" });
+
+          const engine = await webllm.CreateWebWorkerMLCEngine(
+            activeWorker,
+            targetModelId,
+            {
+              appConfig: {
+                ...webllm.prebuiltAppConfig,
+                useIndexedDBCache: false, // Browser Cache API persistence
+              },
+              initProgressCallback: (report) => {
+                const p = typeof report?.progress === "number" ? report.progress : 0;
+                const txt = report?.text || `Loading ${targetModelId}...`;
+                bridge.onLoadProgress(
+                  JSON.stringify({
+                    progress: Math.max(0, Math.min(1, p)),
+                    text: txt,
+                  })
+                );
+              },
+            }
+          );
+
+          activeEngine = engine;
+          activeModelId = targetModelId;
+          bridge.onModelReady(
+            JSON.stringify({
+              modelId: targetModelId,
+              backend: activeBackend,
+              tier: currentTierKey,
+              hasShaderF16,
+              cached: true,
+            })
+          );
+        } else {
+          // WASM/CPU fallback via @huggingface/transformers inside dedicated Web Worker
+          const workerUrl = new URL("./transformers_worker.js", window.location.href).href;
+          activeWorker = new Worker(workerUrl, { type: "module" });
+
+          await new Promise((resolve, reject) => {
+            activeWorker.onmessage = (ev) => {
+              const msg = ev.data || {};
+              if (msg.type === "progress") {
+                bridge.onLoadProgress(
+                  JSON.stringify({
+                    progress: msg.progress || 0,
+                    text: msg.text || "Loading WASM/CPU fallback model...",
+                  })
+                );
+              } else if (msg.type === "ready") {
+                activeModelId = targetModelId;
+                bridge.onModelReady(
+                  JSON.stringify({
+                    modelId: targetModelId,
+                    backend: activeBackend,
+                    tier: currentTierKey,
+                    hasShaderF16: false,
+                    cached: true,
+                  })
+                );
+                resolve();
+              } else if (msg.type === "error") {
+                reject(new Error(msg.message || "WASM worker initialization failed."));
+              } else if (msg.type === "token" && msg.requestId === activeRequestId) {
+                bridge.onStreamDelta(
+                  JSON.stringify({ requestId: msg.requestId, text: msg.text || "" })
+                );
+              } else if (msg.type === "done" && msg.requestId === activeRequestId) {
+                const rid = activeRequestId;
+                activeRequestId = null;
+                bridge.onStreamComplete(
+                  JSON.stringify({
+                    requestId: rid,
+                    text: msg.text || "",
+                    stopped: Boolean(msg.stopped || stopRequested),
+                  })
+                );
+              } else if (msg.type === "gen_error" && msg.requestId === activeRequestId) {
+                const rid = activeRequestId;
+                activeRequestId = null;
+                bridge.onStreamError(
+                  JSON.stringify({
+                    requestId: rid,
+                    message: msg.message || "WASM generation error.",
+                  })
+                );
+              }
+            };
+            activeWorker.onerror = (err) => {
+              reject(new Error(err?.message || "Failed to start WASM/CPU worker."));
+            };
+            activeWorker.postMessage({ type: "init", modelId: targetModelId });
+          });
+        }
+      } catch (err) {
+        const msg = err?.message || String(err);
+        // If WebGPU engine load fails due to GPU/shader limits, automatically fall back to WASM/CPU
+        if (activeBackend === "WEBGPU" && wasmSupported) {
+          activeBackend = "WASM_CPU";
+          emitCapabilities({
+            isCached: false,
+            notice: `WebGPU init unavailable (${msg.slice(0, 80)}). Falling back to WASM/CPU mode.`,
+          });
+          await this.loadModel(currentTierKey === "LLAMA_1B" ? "SMOLLM_360M" : currentTierKey);
+          return;
+        }
+        await terminateWorkers();
+        bridge.onEngineError(
+          JSON.stringify({
+            message: msg || "Unable to initialize local model. Connect once to download weights.",
+            recoverable: true,
+          })
+        );
+      }
+    },
+
+    async streamChat(requestId, payloadJson) {
+      const payload = JSON.parse(payloadJson);
+      const rawMessages = Array.isArray(payload.messages) ? payload.messages : [];
+
+      // Sliding context window guard: keep 1 system prompt + last 6-8 messages max
+      const sys = rawMessages.find((m) => m.role === "system");
+      const nonSys = rawMessages.filter((m) => m.role !== "system");
+      const windowed = (sys ? [sys] : []).concat(nonSys.slice(-7));
+
+      activeRequestId = requestId;
+      stopRequested = false;
+
+      if (activeBackend === "WEBGPU" && activeEngine) {
+        let fullText = "";
+        try {
+          const chunks = await activeEngine.chat.completions.create({
+            messages: windowed,
+            stream: true,
+            temperature: 0.65,
+            max_tokens: 420,
+          });
+
+          for await (const chunk of chunks) {
+            if (stopRequested || activeRequestId !== requestId) break;
+            const delta = chunk?.choices?.[0]?.delta?.content || "";
+            if (delta) {
+              fullText += delta;
+              bridge.onStreamDelta(
+                JSON.stringify({ requestId, text: fullText })
+              );
+            }
+          }
+
+          if (activeRequestId === requestId) {
+            activeRequestId = null;
+            bridge.onStreamComplete(
+              JSON.stringify({
+                requestId,
+                text: fullText.trim(),
+                stopped: stopRequested,
+              })
+            );
+          }
+        } catch (err) {
+          if (activeRequestId === requestId) {
+            activeRequestId = null;
+            if (stopRequested && fullText.trim().length > 0) {
+              bridge.onStreamComplete(
+                JSON.stringify({
+                  requestId,
+                  text: fullText.trim(),
+                  stopped: true,
+                })
+              );
+            } else {
+              bridge.onStreamError(
+                JSON.stringify({
+                  requestId,
+                  message: err?.message || "On-device generation failed.",
+                })
+              );
+            }
+          }
+        }
+        return;
+      }
+
+      if (activeBackend === "WASM_CPU" && activeWorker) {
+        activeWorker.postMessage({
+          type: "generate",
+          requestId,
+          messages: windowed,
+          maxNewTokens: 360,
+          temperature: 0.65,
+        });
+        return;
+      }
+
+      activeRequestId = null;
+      bridge.onStreamError(
+        JSON.stringify({
+          requestId,
+          message: "Local AI model is not ready yet. Tap Download Local Model to begin.",
+        })
+      );
+    },
+
+    async stopGeneration() {
+      stopRequested = true;
+      if (activeBackend === "WEBGPU" && activeEngine && typeof activeEngine.interruptGenerate === "function") {
+        try {
+          await activeEngine.interruptGenerate();
+        } catch (_) {}
+      } else if (activeBackend === "WASM_CPU" && activeWorker) {
+        activeWorker.postMessage({ type: "interrupt" });
+      }
+    },
+
+    async clearLocalModels() {
+      stopRequested = true;
+      activeRequestId = null;
+      await terminateWorkers();
+
+      try {
+        if (webllmMod?.deleteModelAllInfoInCache) {
+          for (const spec of Object.values(MODEL_TIERS)) {
+            await webllmMod.deleteModelAllInfoInCache(spec.f16Id, webllmMod.prebuiltAppConfig).catch(() => {});
+            await webllmMod.deleteModelAllInfoInCache(spec.f32Id, webllmMod.prebuiltAppConfig).catch(() => {});
+          }
+        }
+        if (typeof caches !== "undefined") {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch (_) {}
+
+      bridge.onCacheCleared(JSON.stringify({ cleared: true }));
+      emitCapabilities({ isCached: false, notice: "Local model weights removed from device cache." });
+    },
+  };
+</script>
+</body>
+</html>

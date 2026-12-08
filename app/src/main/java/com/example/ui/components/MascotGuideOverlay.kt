@@ -88,10 +88,10 @@ import com.example.ui.theme.SlateIndigo
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.WarmGold
 
-private val MascotNavyDeep = Color(0xFF0E1B36)
-private val MascotNavyMid = Color(0xFF1A315E)
-private val MascotCyanGlow = Color(0xFF38E8FF)
-private val MascotCyanSoft = Color(0xFFCCF8FF)
+private val MascotNavyDeep = Color(0xFF0F2426)
+private val MascotNavyMid = Color(0xFF163835)
+private val MascotCyanGlow = Color(0xFF4ADE80)
+private val MascotCyanSoft = Color(0xFFD1F5E3)
 
 private val ReminderTimeSlots = listOf("8:00 AM", "1:00 PM", "7:30 PM", "9:00 PM")
 
@@ -185,13 +185,14 @@ fun HomeMascotGoalCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .liquidGlassHeroSheen(cornerRadius = 24.dp, accentColor = activeMood.primaryGlow)
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onOpenGuide)
             .testTag("home_mascot_goal_card"),
         shape = RoundedCornerShape(24.dp),
         color = MascotNavyDeep,
         border = BorderStroke(1.3.dp, activeMood.primaryGlow.copy(alpha = 0.55f)),
-        shadowElevation = 6.dp
+        shadowElevation = 8.dp
     ) {
         Box(
             modifier = Modifier
@@ -402,18 +403,21 @@ fun MascotGuideOverlay(
                     enter = fadeIn() + slideInHorizontally { it / 2 },
                     exit = fadeOut() + slideOutHorizontally { it / 2 }
                 ) {
-                    Surface(
+                    FrostedGlassSurface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MascotNavyDeep.copy(alpha = 0.95f),
-                        border = BorderStroke(1.2.dp, activeMood.primaryGlow.copy(alpha = 0.7f)),
-                        shadowElevation = 6.dp,
+                        blurRadius = 18.dp,
+                        accentTint = Color(0xFF44A876),
+                        surfaceColorOverride = MascotNavyDeep,
+                        surfaceAlpha = 0.78f,
+                        borderWidth = 1.1.dp,
+                        elevation = 8.dp,
+                        forceDarkSurface = true,
+                        onClick = {
+                            dockReactionCount++
+                            onSetSheetOpen(true)
+                        },
                         modifier = Modifier
                             .widthIn(max = 216.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                dockReactionCount++
-                                onSetSheetOpen(true)
-                            }
                             .testTag("mascot_tip_bubble")
                     ) {
                         Row(
